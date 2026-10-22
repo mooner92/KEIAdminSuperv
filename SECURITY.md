@@ -58,6 +58,7 @@
 | **서빙 보안** | 단일 웹앱(`web/server.js`)에 **서버 로그인 게이트 내장** — app_api와 동일 JWT(HS256·쿠키)를 Node crypto로 검증, **fail-closed**(세션키 없으면 전부 차단), 비로그인은 랜딩 허용 목록(`/`·`/about`·정적 에셋·auth 등) 외 302/401. 규정 콘텐츠(docdata·검색인덱스·`/forms-pdf/*`)와 RAG 프록시(`/api/rag/chat`)는 로그인 필수. ⚠ nginx 단독 서빙으로 바꾸면 게이트 소멸 — 금지. 바깥 방벽은 Cloudflare Zero Trust 유지 | `web/server.js` · [docs/44-보안-로그인게이트.md](docs/44-보안-로그인게이트.md) |
 | **서빙 보안(부가)** | CSP(`default-src 'self'`)·COOP/CORP·X-Frame-Options 등 보안 헤더, 로그인 실패 8회/5분·가입 IP 10회/시간 레이트리밋(XFF는 소켓 주소로 덮어써 위조 차단), `[SECURITY]` 이벤트 로그(실패 로그인·차단 — PM2 로그) | `web/server.js` · `tools/app_api.py` · docs/44 §1~2 |
 | **데이터 비유출** | 모델·임베딩 온프레미스(사내 GPU) → 추론 데이터 망 밖 유출 없음 | `docs/adr/0005-on-prem-zero-trust.md` |
+| **외부 검색 API(선택)** | data05 KURE v2 규정 API(`RAG_SEARCH_PROVIDER=kurev2`, 기본 off): 키는 파일(권한 600 강제)에서 읽어 헤더에만(로그·예외·응답 비노출), 사설 CA로 **TLS 검증 고정**(끄는 설정 없음), 클라이언트 경로 허용 목록 `/v1/regs/*`만(기록물 등 차단), 프록시 무시. 회귀가 소스·동작으로 검사 | `tools/kure_client.py` · [docs/75](docs/75-data05-KURE-v2-검색제공자.md) §2 |
 | **비공개 동기화** | 볼트는 git이 아니라 Syncthing(내부 전용, GUI는 로컬 바인딩)으로 서버↔PC 동기화 | `deploy/syncthing-compose.yml` |
 
 ---

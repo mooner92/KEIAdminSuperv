@@ -20,6 +20,10 @@ COLLECTION = os.environ.get("RAG_COLLECTION", "kei_regs")
 VLLM_BASE = os.environ.get("VLLM_BASE", "http://localhost:8000/v1")  # 실제로는 Ollama
 LLM_MODEL = os.environ.get("LLM_MODEL", "Qwen/Qwen2.5-14B-Instruct")
 TOPK = int(os.environ.get("RAG_TOPK", "5"))
+# 검색 제공자(2026-10-22): legacy = 104 로컬 KURE-v1 Chroma(+BM25·리랭커) · kurev2 = data05 KURE v2 API
+# (kure_provider.py). kurev2는 **후보 단계만** 바꾸고 자동첨부·오버레이·게이트는 같은 코드를 탄다.
+# data05 실패 시 legacy로 강등(답변 공백 없음). ⛔ 기본 legacy — 운영 전환은 운영자 결정.
+SEARCH_PROVIDER = os.environ.get("RAG_SEARCH_PROVIDER", "legacy").strip().lower()
 # 하이브리드 검색(밀집 KURE-v1 + 어휘 BM25 → RRF 융합). 기본 off — 평가로 개선 입증 후 켠다.
 HYBRID = os.environ.get("RAG_HYBRID", "0") not in ("0", "", "false", "False")
 FUSION_POOL = int(os.environ.get("RAG_FUSION_POOL", "20"))  # 각 검색기에서 뽑는 후보 수
@@ -889,8 +893,21 @@ def post_answer_notes(question: str, answer: str, context: str, sources=None) ->
     """생성 직후 결정적 후검증 노트 묶음(P0-1 수치 + P0-4 귀속 + 주제 부재). ""면 이상 없음."""
     notes = [n for n in (numeric_guard_note(question, answer, context),
                          system_attribution_note(answer, sources),
-                         topic_absence_note(question, answer, context)) if n]
+                         topic_absence_note(question, answer, context),
+                         _currency_note(answer, sources)) if n]
     return "\n\n".join(notes)
+
+
+def _currency_note(answer: str, sources) -> str:
+    """kurev2 출처의 '현행 여부 확인필요·초안·번역·백업' 표지 문서를 답변이 인용했으면 노트(kure_provider).
+    legacy 출처에는 kure_warnings가 없어 모듈을 부르지도 않는다(동작 불변)."""
+    if not any(s.get("kure_warnings") for s in sources or []):
+        return ""
+    try:
+        import kure_provider
+        return kure_provider.currency_note(answer, sources)
+    except Exception:  # noqa: BLE001 — 노트 실패가 답변을 막지 않게
+        return ""
 
 
 # ── 주제 부재 게이트(docs/71 G1, 2026-08-14) ───────────────────────────────────
@@ -1240,6 +1257,10 @@ def reload():
         keep = {k: _state[k] for k in ("embed", "llm", "rerank") if k in _state}
         _state.clear()
         _state.update(keep)
+        import sys as _sys
+        _kp = _sys.modules.get("kure_provider")   # kurev2 로컬 메타(reg_refs·분류) 캐시도 재색인 기준으로
+        if _kp is not None:
+            _kp.reset()
         try:
             import chromadb
             # ⚠ chromadb는 경로별 시스템을 전역 캐시 — 디렉터리 스왑(롤백) 후에도 옛 핸들을 돌려준다.
@@ -1698,6 +1719,18 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
     use_hybrid = HYBRID if hybrid is None else hybrid
     use_rerank = RERANK if rerank is None else rerank
     use_div = SECTION_DIVERSITY if section_diversity is None else section_diversity
+    # kurev2: data05 flat 검색 1회가 밀집·BM25·리랭커를 대신한다(순위는 data05 그대로). 실패면 legacy 강등.
+    kure, kure_fallback, _kp = None, False, None
+    if SEARCH_PROVIDER == "kurev2":
+        try:
+            import kure_provider as _kp
+            kure = _kp.search(query, k)
+            use_hybrid = use_rerank = False
+        except Exception as e:  # noqa: BLE001 — data05 장애가 답변을 막지 않게(메시지엔 상태·사유만)
+            kure, kure_fallback = None, True
+            if _kp is not None:
+                _kp.STATS["errors"] += 1; _kp.STATS["fallbacks"] += 1; _kp.STATS["last_error"] = str(e)[:200]
+            print(f"⚠ kurev2 검색 실패 → legacy로 강등: {str(e)[:200]}")
     pool = k
     if use_hybrid:
         pool = max(pool, FUSION_POOL)
@@ -1706,12 +1739,18 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
     if use_div:  # 승격 후보가 top-k 밖에도 있으려면 pool을 gate 이상으로 확장(밀집 단독에서도 작동)
         pool = max(pool, FUSION_POOL, DIVERSITY_GATE)
 
-    qv = embed.encode([query], normalize_embeddings=True)[0].tolist()
-    r = col.query(query_embeddings=[qv], n_results=pool,
-                  include=["documents", "metadatas", "distances"])
-    dense_ids = r["ids"][0]
-    dense = {i: (doc, m, dist) for i, doc, m, dist
-             in zip(dense_ids, r["documents"][0], r["metadatas"][0], r["distances"][0])}
+    if kure is None:
+        qv = embed.encode([query], normalize_embeddings=True)[0].tolist()
+        r = col.query(query_embeddings=[qv], n_results=pool,
+                      include=["documents", "metadatas", "distances"])
+        dense_ids = r["ids"][0]
+        dense = {i: (doc, m, dist) for i, doc, m, dist
+                 in zip(dense_ids, r["documents"][0], r["metadatas"][0], r["distances"][0])}
+    else:
+        qv = None   # 로컬 임베딩은 필요한 보조 조회(절차 팩 ⓒ)에서만 지연 계산
+        dense_ids = list(kure["order"])
+        dense = {i: (doc, m, None) for i, (doc, m) in kure["entries"].items()}
+        pool = max(pool, len(dense_ids))   # top-k 밖 후보는 절차 팩 ⓐ(시스템 화면 보충)가 쓴다
 
     def getdoc(i):
         if i in dense:
@@ -1799,6 +1838,8 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
         s = _src(doc, m, dist)
         if i in rscore:
             s["rerank"] = round(rscore[i], 4)
+        if kure is not None:
+            s.update(_kp.src_extra(m))   # 자료 유형·경고·경로·원문대조(data05 표지 보존)
         srcs.append(s)
         # 시스템 노트는 실제 시스템명으로 라벨(규정명 '<시스템> · <모듈>'의 접두) — ERP/그룹웨어/PMS/대외업무 등.
         # P0-4(docs/22): '소속 시스템:'을 명시 — 실측에서 라벨이 '(그룹웨어)'여도 모델이 ERP로 오귀속(문서수발 사고).
@@ -1807,8 +1848,10 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
             sysname = ((s.get("규정명") or "").split(" · ")[0]).strip()
             sys_label = f" (소속 시스템: {sysname})" if sysname else " (시스템)"
         # 운영 통계 문서(docs/39: 분류 9000_대외업무 등) — 수치가 규정 값으로 오인되지 않게 라벨(규칙 11)
-        elif (s.get("분류") or "").endswith("대외업무"):
+        elif (s.get("분류") or "").endswith("대외업무") or s.get("kure_doc_type") == "업무가이드(대외업무)":
             sys_label = " (운영 통계 — 규정 아님, 3개년 관측치)"
+        if kure is not None:
+            sys_label += _kp.label_extra(m)   # 내부기준·현행 확인필요·초안·번역 표지(legacy는 '')
         blocks.append(f"[{s['tag']}{sys_label}]\n{doc}")
 
     # 조문 효력 오버레이(Track A): 삭제 조문을 근거에서 강등 + 효력/최근개정 배지(절대 규칙1 방어, 재임베딩 불필요).
@@ -1823,6 +1866,8 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
         try:
             idx, bmap = _ensure_byeol_index()
             have = set(chosen)
+            # kurev2: 회수 결과 id(data05)와 첨부 후보 id(로컬 청크)가 달라 id로는 중복을 못 거른다 → 태그로 거른다
+            dup_tags = {s.get("tag") for s in srcs} if kure is not None else None
             added = 0
             for i in list(chosen):
                 if added >= GRAPH_EXPAND_MAX:
@@ -1834,9 +1879,13 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
                 for bid in idx.get(key, []):
                     if bid in have or added >= GRAPH_EXPAND_MAX:
                         continue
-                    have.add(bid); added += 1
                     d2, m2 = bmap[bid]
                     s2 = _src(d2, m2, None)
+                    if dup_tags is not None and s2["tag"] in dup_tags:
+                        continue
+                    have.add(bid); added += 1
+                    if dup_tags is not None:
+                        dup_tags.add(s2["tag"])
                     s2["graph_expand"] = True  # UI/평가에서 '자동첨부 별표' 식별
                     srcs.append(s2)
                     blocks.append(f"[{s2['tag']} · 관련 별표(자동첨부)]\n{d2}")
@@ -1848,6 +1897,7 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
         try:
             aidx, amap = _ensure_article_index()
             have = set(chosen)
+            dup_tags = {s.get("tag") for s in srcs} if kure is not None else None   # kurev2 중복(위와 같은 이유)
             added = 0
             for i in list(chosen):
                 if added >= GRAPH_EXPAND_REGS_MAX:
@@ -1866,9 +1916,13 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
                     aid = aidx.get((rname.strip(), _jo_key(rjo)))
                     if not aid or aid in have or added >= GRAPH_EXPAND_REGS_MAX:
                         continue
-                    have.add(aid); added += 1
                     d2, m2 = amap[aid]
                     s2 = _src(d2, m2, None)
+                    if dup_tags is not None and s2["tag"] in dup_tags:
+                        continue
+                    have.add(aid); added += 1
+                    if dup_tags is not None:
+                        dup_tags.add(s2["tag"])
                     s2["graph_expand_reg"] = True  # '준용/참조 규정 자동첨부' 식별
                     srcs.append(s2)
                     blocks.append(f"[{s2['tag']} · 준용/참조 규정(자동첨부)]\n{d2}")
@@ -2072,15 +2126,23 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
             added_pp = 0
             # ⓐ 시스템 화면(신청 메뉴·경로)이 없으면 보정 top-2
             if "system" not in have_types:
-                r2 = col.query(query_embeddings=[qv], n_results=2, where={"type": "system"},
-                               include=["documents", "metadatas", "distances"])
-                for d2, m2, dist2 in zip(r2["documents"][0], r2["metadatas"][0], r2["distances"][0]):
+                if kure is not None:
+                    # kurev2: 같은 data05 응답에서 top-k 밖에 있던 시스템 화면 hit(응답 pool 안 = 관련성 게이트)
+                    sys_rows = [dense[i] for i in order if i not in chosen
+                                and (dense[i][1] or {}).get("type") == "system"][:2]
+                else:
+                    r2 = col.query(query_embeddings=[qv], n_results=2, where={"type": "system"},
+                                   include=["documents", "metadatas", "distances"])
+                    sys_rows = list(zip(r2["documents"][0], r2["metadatas"][0], r2["distances"][0]))
+                for d2, m2, dist2 in sys_rows:
                     if dist2 is not None and dist2 > 0.6:
                         continue
                     s2 = _src(d2, m2, dist2)
                     if any(x.get("tag") == s2["tag"] for x in srcs):
                         continue
                     s2["procedure_pack"] = True
+                    if kure is not None:
+                        s2.update(_kp.src_extra(m2))
                     sysname = ((s2.get("규정명") or "").split(" · ")[0]).strip()
                     srcs.append(s2)
                     blocks.append(f"[{s2['tag']} (소속 시스템: {sysname}) · 절차 자동첨부]\n{d2}")
@@ -2098,6 +2160,8 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
                         added_pp += 1
             # ⓒ 편철(기록물철)이 없으면 코드표·철 상세에서 질의 최근접 1개
             if not any("기록물철" in r for r in have_regs):
+                if qv is None:   # kurev2: 고정 2개 노트 안의 최근접 1청크 — 로컬 임베딩을 이때만 계산
+                    qv = embed.encode([query], normalize_embeddings=True)[0].tolist()
                 r3 = col.query(query_embeddings=[qv], n_results=1,
                                where={"규정명": {"$in": ["전자결재 기안 · 기록물철 코드표",
                                                         "기록물철 상세 · 공통"]}},
@@ -2119,21 +2183,32 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
     # 상위 규범 안내'의 구분 답변을 강제한다. 무관 첨부는 거리 임계(UPLAW_MAX_DIST)로 차단.
     if _uplaw_on():
         try:
-            ucol = _uplaw_col()
-            if ucol is not None:
-                ur = ucol.query(query_embeddings=[qv], n_results=UPLAW_TOPK,
-                                include=["documents", "metadatas", "distances"])
-                for doc, m, dist in zip(ur["documents"][0], ur["metadatas"][0], ur["distances"][0]):
-                    if dist is not None and dist > UPLAW_MAX_DIST:
-                        continue
-                    s2 = _src(doc, m, dist)
-                    s2["type"] = "uplaw"
-                    s2["uplaw"] = True
-                    strength = (m or {}).get("적용강도") or "준거"
-                    s2["적용강도"] = strength
-                    srcs.append(s2)
-                    blocks.append(f"[{s2['tag']} (상위 법령 — 사내 규정 아님 · 적용강도: {strength}"
-                                  f" · 출처: 경제·인문사회연구회)]\n{doc}")
+            if kure is not None:
+                # kurev2: 같은 data05 응답의 상위법령 hit 중 순위 게이트(KURE_UPLAW_MAX_RANK) 통과분 —
+                # 사내 근거 좌석에는 넣지 않았다(kure_provider.search). 점수는 절대 기준이 아니라 거리 임계 대신 순위.
+                up_rows = [(dense[i][0], dense[i][1], None) for i in kure["uplaw"][:UPLAW_TOPK]]
+            else:
+                ucol = _uplaw_col()
+                up_rows = []
+                if ucol is not None:
+                    ur = ucol.query(query_embeddings=[qv], n_results=UPLAW_TOPK,
+                                    include=["documents", "metadatas", "distances"])
+                    up_rows = list(zip(ur["documents"][0], ur["metadatas"][0], ur["distances"][0]))
+            for doc, m, dist in up_rows:
+                if dist is not None and dist > UPLAW_MAX_DIST:
+                    continue
+                s2 = _src(doc, m, dist)
+                s2["type"] = "uplaw"
+                s2["uplaw"] = True
+                strength = (m or {}).get("적용강도") or "준거"
+                s2["적용강도"] = strength
+                origin, extra = "경제·인문사회연구회", ""
+                if kure is not None:
+                    s2.update(_kp.src_extra(m))
+                    origin, extra = _kp.uplaw_source(m.get("path") or ""), _kp.label_extra(m)
+                srcs.append(s2)
+                blocks.append(f"[{s2['tag']} (상위 법령 — 사내 규정 아님 · 적용강도: {strength}"
+                              f" · 출처: {origin}){extra}]\n{doc}")
         except Exception as e:  # noqa: BLE001 — 레이어 실패는 기본 회수로 우아하게 강등
             print(f"⚠ 상위 법령 레이어 실패(무시): {e}")
 
@@ -2151,6 +2226,9 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
         srcs[:] = srcs[: len(blocks)]
     if truncated_last and srcs:
         srcs[-1]["절단"] = True  # UI '일부 반영' 배지 — 뒷부분은 LLM에 전달되지 않음
+    if kure_fallback:   # kurev2 선택인데 data05 실패로 legacy 결과 — 텔레메트리·평가가 구분할 수 있게
+        for s in srcs:
+            s["provider_fallback"] = True
     return "\n\n---\n\n".join(blocks), srcs
 
 
@@ -2279,4 +2357,12 @@ def warmup():
             _topic_nouns("워밍업 질문")
         except Exception as e:  # noqa: BLE001
             print(f"⚠ 주제 게이트 워밍업 실패(런타임에 무음 강등): {e}")
+    if SEARCH_PROVIDER == "kurev2":
+        # 로컬 메타(분류·reg_refs) 사전 + data05 문서 목록(조문·목차 도구의 규정명→doc_id) 예열
+        try:
+            import kure_provider
+            kure_provider._local_meta()
+            kure_provider.docs_index()
+        except Exception as e:  # noqa: BLE001
+            print(f"⚠ kurev2 워밍업 실패(요청 시 재시도 — 실패면 legacy 강등): {str(e)[:160]}")
     keepalive_once()

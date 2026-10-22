@@ -147,6 +147,14 @@ def health():
         out["status"] = "degraded"; out["ollama"] = type(e).__name__
     out["indexes"] = {"article_status": len(rag_core._ensure_article_status()),
                       "clause_xref": len(rag_core._ensure_clause_xref().get("edges", {}))}
+    out["search_provider"] = rag_core.SEARCH_PROVIDER
+    if rag_core.SEARCH_PROVIDER == "kurev2":   # 메모리 카운터만(네트워크·키 미사용)
+        try:
+            import kure_provider
+            out["kure"] = {k: kure_provider.STATS[k] for k in
+                           ("release_id", "search", "errors", "fallbacks", "last_error")}
+        except Exception as e:  # noqa: BLE001
+            out["kure"] = {"error": type(e).__name__}
     return out
 
 

@@ -6,7 +6,8 @@
 
 구성:
   · 도구 백엔드(tool_search/tool_article/tool_toc) — 04_rag_api가 `/v1/agent/*`로 노출.
-    검색은 rag_core.retrieve 그대로(리랭커·별표·정의어·적용범위 자동첨부 포함), 열람·목차는 Chroma 직조회.
+    검색은 rag_core.retrieve 그대로(리랭커·별표·정의어·적용범위 자동첨부 포함), 열람·목차는 Chroma 직조회
+    (RAG_SEARCH_PROVIDER=kurev2면 열람·목차도 data05 KURE v2 — 실패 시 Chroma로 강등, docs/75. absent는 항상 로컬).
     ⛔ 읽기 전용. 표 손상·삭제 조문 오버레이를 retrieve와 똑같이 씌운다(신뢰 게이트 P0 유지).
   · run_agent() — tools/agent/kei_agent.ts(bun)를 띄워 답을 받고, 서비스와 같은 후처리
     (_postprocess·집계 단서·면책·수치/귀속/주제 게이트)를 **에이전트가 실제로 읽은 근거** 기준으로 적용.
@@ -192,7 +193,42 @@ def tool_search(query: str) -> dict:
     return {"text": SEP.join(kept) or "(검색 결과 없음)", "sources": srcs}
 
 
+def _kure_on() -> bool:
+    return rag_core.SEARCH_PROVIDER == "kurev2"
+
+
+def _kure_article(regulation: str, article: str) -> dict | None:
+    """kurev2: data05 조문 열람(GET /v1/regs/docs/{doc_id}/articles/{ref}). 실패면 None(legacy 강등)."""
+    try:
+        import kure_provider
+        r = kure_provider.article(regulation, article, rag_core.CTX_MAX_CHARS)
+    except Exception as e:  # noqa: BLE001 — data05 장애는 로컬 열람으로 강등
+        print(f"[agent] ⚠ kurev2 조문 열람 실패 → legacy: {str(e)[:160]}")
+        return None
+    if r.get("error"):
+        return {"text": r["error"], "sources": []}
+    m = r["meta"]
+    src = rag_core._src(r["text"], m, None)
+    src.update(kure_provider.src_extra(m))
+    label = f"[{src['tag']}{kure_provider.label_extra(m)} · 조문 전문]"
+    return _finish([src], [f"{label}\n{r['text']}"])
+
+
+def _kure_toc(regulation: str) -> dict | None:
+    try:
+        import kure_provider
+        r = kure_provider.toc(regulation)
+    except Exception as e:  # noqa: BLE001
+        print(f"[agent] ⚠ kurev2 목차 실패 → legacy: {str(e)[:160]}")
+        return None
+    return {"text": r.get("error") or r["text"], "sources": []}
+
+
 def tool_article(regulation: str, article: str) -> dict:
+    if _kure_on():
+        r = _kure_article(regulation, article)
+        if r is not None:
+            return r
     name, near = resolve_name(regulation)
     if not name:
         return {"text": f"규정명 '{regulation}'을(를) 찾지 못했습니다."
@@ -213,6 +249,10 @@ def tool_article(regulation: str, article: str) -> dict:
 
 
 def tool_toc(regulation: str) -> dict:
+    if _kure_on():
+        r = _kure_toc(regulation)
+        if r is not None:
+            return r
     name, near = resolve_name(regulation)
     if not name:
         return {"text": f"규정명 '{regulation}'을(를) 찾지 못했습니다."
