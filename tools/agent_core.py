@@ -363,12 +363,18 @@ def strip_unsourced_links(answer: str, context: str) -> str:
 
 
 def _dedup(srcs: list) -> list:
-    out, seen = [], set()
+    out, idx = [], {}
     for s in srcs:
         k = (s.get("규정명"), s.get("조"))
-        if k in seen:
+        if k in idx:
+            # 같은 근거의 다른 사본(예: 금액 판정 블록 ↔ data05 별표)이 가진 유형·현행 확인 표지는 합친다 —
+            # 앞 사본만 남기면 '현행 여부 확인' 노트가 빠졌다(2026-10-22 배포 후 점검 실측).
+            kept, w = out[idx[k]], s.get("kure_warnings") or []
+            if w:
+                kept["kure_warnings"] = list(dict.fromkeys((kept.get("kure_warnings") or []) + list(w)))
+                kept.setdefault("kure_doc_type", s.get("kure_doc_type"))
             continue
-        seen.add(k)
+        idx[k] = len(out)
         out.append(s)
     return out
 

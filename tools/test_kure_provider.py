@@ -319,6 +319,17 @@ def test_absent_tool_unchanged_semantics():
     assert "kure" not in body.lower() and "resolve" not in body, "absent는 로컬 핵심어 존재 검사 그대로"
 
 
+def test_agent_dedup_keeps_currency_warnings():
+    import agent_core
+    route = {"규정명": "위임전결규정", "조": "별표", "amount_route": True}
+    hit = {"규정명": "위임전결규정", "조": "별표", "kure_doc_type": "규정",
+           "kure_warnings": ["CURRENCY_UNCONFIRMED", "NEED_MANUAL_CHECK"]}
+    out = agent_core._dedup([route, hit])
+    assert len(out) == 1 and out[0].get("amount_route"), out
+    assert "NEED_MANUAL_CHECK" in out[0]["kure_warnings"], "중복 제거가 현행 확인 표지를 지우면 안 된다"
+    assert kp.currency_note("**부서장입니다.** [위임전결규정 별표]", out), "노트가 붙어야 한다"
+
+
 def test_ref_normalization():
     assert kp.ref_of(" 제 16 조 ") == "제16조"
     assert kp.ref_of("별표 2") == "별표2"
