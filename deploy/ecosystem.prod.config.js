@@ -59,6 +59,13 @@ module.exports = {
         RAG_AGENT_LLM: "kei-qwen35-agent:latest",
         RAG_AGENT_LLM_BASE: "http://127.0.0.1:11438/v1",
         RAG_AGENT_BUN: "/home/mhchoi/.nvm/versions/node/v22.23.0/bin/bun",
+        // 검색 제공자(docs/75): data05 KURE v2 규정 API. 장애면 legacy로 강등(근거에 provider_fallback 표지),
+        // 401/403은 /health degraded로 보고. 되돌리기 = 아래 값을 "legacy"로 바꾸고 kei-rag-api만 재시작.
+        // ⛔ 키 값은 여기 두지 않는다 — 서버 보호 파일(600)에서 읽는다.
+        RAG_SEARCH_PROVIDER: "kurev2",
+        KURE_BASE: "https://192.168.1.105:8771",
+        KURE_CA_FILE: "/home/mhchoi/.config/horong-kure/kure-ca.crt",
+        KURE_API_KEY_FILE: "/home/mhchoi/.config/horong-kure/kure_horong.key",
         // 운영자 알림(docs/66) — 토큰은 local.js. 미설정 = 발송 안 함(fail-safe)
         SLACK_BOT_TOKEN: "",
         SLACK_CHANNEL: "#horong",
