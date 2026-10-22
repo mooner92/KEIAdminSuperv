@@ -293,6 +293,10 @@ def iter_chunks(vault: Path, layer: str = "main"):
     for md in sorted(scan_root.rglob("*.md")):
         if "_templates" in md.parts:
             continue
+        if "_backup" in md.parts:
+            # 구판 백업(90_관리/_backup — corpus_replace·corpus_amend_apply 사본)은 현행 근거가 아니다.
+            # 2026-10-22 실측: 위임전결규정 백업 3종(146청크)이 본 파일과 같은 라벨로 색인돼 근거로 회수됐다.
+            continue
         if layer == "main" and "25_상위법령" in md.parts:
             # 상위 법령 레이어(docs/61)는 별도 컬렉션(kei_uplaw, --layer uplaw)으로 색인 —
             # 메인(kei_regs) 혼입 금지(사내 규정과 근거 층위가 다름).

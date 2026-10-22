@@ -91,6 +91,8 @@ def main():
     vault = Path(args.vault)
     rows, n_docs, n_skip_unreviewed, n_skip_broken = [], 0, 0, 0
     for md in sorted(vault.rglob("*.md")):
+        if "_backup" in md.relative_to(vault).parts:   # 구판 백업은 근거 아님(vault_parse.is_backup_path와 같은 규칙)
+            continue
         meta, body = split_fm(md.read_text(encoding="utf-8", errors="ignore"))
         if not meta.get("type"):
             continue

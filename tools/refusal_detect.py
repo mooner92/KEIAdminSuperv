@@ -42,6 +42,7 @@ NOTE_TITLES = ("⚠️ **수치 확인 필요**",      # rag_core.numeric_guard_
                "⚠️ **시스템 확인**",         # rag_core.system_attribution_note
                "ℹ️ 위 개수", "ℹ️ 질문하신 명칭", "⚠️ **근거 밖 주제**",                 # rag_core._ENUM_NOTE
                "⚠️ **현행 여부 확인**",       # kure_provider.currency_note(kurev2 출처 표지)
+               "⚠️ **시행일 확인**",         # reg_aids.effective_note(옛 부칙 시행일·개정일 답변)
                "최종 판단은")                # rag_core.DISCLAIMER(면책)
 def _strip_trailing_notes(t: str) -> str:
     """꼬리의 시스템 노트·면책 문단 제거 — 거부 판정은 모델 본문만 봐야 한다."""

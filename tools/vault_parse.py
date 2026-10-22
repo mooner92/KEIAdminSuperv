@@ -12,6 +12,16 @@ ARTICLE = re.compile(r"(?=^\s*제\s*\d+\s*조)", re.MULTILINE)   # 제N조 경�
 WARN_PREFIX = "> [!warning] 자동 변환"
 _ART_HEAD = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
 _ART_TITLE = re.compile(r"제\s*\d+\s*조(?:\s*의\s*\d+)?\s*\(([^)]*)\)")
+# 구판 백업 폴더 — corpus_replace·corpus_amend_apply가 교체 전 사본을 `90_관리/_backup/`에 둔다.
+# ⛔ 백업은 현행 근거가 아니다. 2026-10-22 실측: 위임전결규정 백업 3종이 본 파일과 같은 규정명으로
+#   색인·파생 인덱스(article_status는 위임전결 조문 8건의 path가 백업으로 덮였다)에 섞여 있었다.
+#   색인(02)·파생 인덱스 추출기(01i·01j·01k·01m·01n·01q)·런타임 검색 모두 이 판정으로 뺀다(원본 파일은 보존).
+BACKUP_DIR = "_backup"
+
+
+def is_backup_path(path) -> bool:
+    """볼트 상대/절대 경로가 백업 폴더(`_backup`) 안이면 True."""
+    return BACKUP_DIR in Path(str(path or "")).parts
 
 
 def split_frontmatter(text: str):
@@ -69,7 +79,7 @@ def iter_regulations(vault):
     articles = [(label, title, body), ...] (머리말/기타 청크는 제외).
     라벨·본문 분할은 02_chunk_and_embed.iter_chunks(regulation 경로)와 정합."""
     for md in sorted(Path(vault).rglob("*.md")):
-        if "_templates" in md.parts:
+        if "_templates" in md.parts or is_backup_path(md.relative_to(vault)):
             continue
         meta, body = split_frontmatter(md.read_text(encoding="utf-8"))
         if meta.get("type") != "regulation":

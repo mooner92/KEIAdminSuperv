@@ -67,8 +67,9 @@ def setup_env(flags: dict):
         "RAG_TOPK": "5", "HF_HUB_OFFLINE": "1", "OLLAMA_KEEP_ALIVE": "-1",
         "RAG_RERANK": "1", "RAG_RERANK_DEVICE": "cuda:1", "RAG_RERANK_POOL": "20", "RAG_HYBRID": "1",
         "VAULT_DIR": str(PROD / "KEI-행정가이드"),
-        "RAG_INDEX_DIR": str(ROOT / "tools/index"),
-        "RAG_VALUE_STORE_PATH": str(ROOT / "tools/index/value_store.json"),
+        "RAG_INDEX_DIR": os.environ.get("KUREV2_INDEX_DIR", str(ROOT / "tools/index")),
+        "RAG_VALUE_STORE_PATH": os.path.join(os.environ.get("KUREV2_INDEX_DIR", str(ROOT / "tools/index")),
+                                             "value_store.json"),
         "RAG_AGENT": "1", "RAG_AGENT_LLM": "kei-qwen35-agent:latest",
         "RAG_AGENT_LLM_BASE": "http://127.0.0.1:11438/v1",
         "RAG_AGENT_BUN": "/home/mhchoi/.nvm/versions/node/v22.23.0/bin/bun",
@@ -378,6 +379,8 @@ def main() -> int:
     ap.add_argument("--smoke", action="store_true", help="검색만 2문항(LLM 미사용)")
     ap.add_argument("--auto", action="store_true", help="고정 20문항 대신 자동 분야 추출(참고용)")
     ap.add_argument("--retrieval-only", action="store_true", help="LLM 없이 검색 적중만 두 제공자 비교")
+    ap.add_argument("--ids", default="", help="쉼표로 문항 id 지정(고정 20문항 중 일부 재시험)")
+    ap.add_argument("--providers", default="legacy,kurev2", help="비교할 제공자(쉼표)")
     args = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     os.chmod(OUT, 0o700)
@@ -391,6 +394,10 @@ def main() -> int:
     import rag_core  # noqa: E402
 
     qs = picked_questions() if not args.auto else pick_questions(args.seed)
+    if args.ids:
+        want = [x.strip() for x in args.ids.split(",") if x.strip()]
+        qs = [q for q in qs if q["id"] in want]
+    provs = tuple(p.strip() for p in args.providers.split(",") if p.strip())
     vault = Path(os.environ["VAULT_DIR"])
     vault_texts = {q["gold_path"]: (vault / q["gold_path"]).read_text(encoding="utf-8")
                    for q in qs if (vault / q["gold_path"]).exists()}
@@ -442,7 +449,7 @@ def main() -> int:
         done = {(a["id"], a["provider"]): a for a in json.loads(res_f.read_text(encoding="utf-8"))["answers"]}
     answers = list(done.values())
     for n, q in enumerate(qs):
-        order = ("legacy", "kurev2") if n % 2 == 0 else ("kurev2", "legacy")   # 시간대 효과 상쇄
+        order = provs if n % 2 == 0 else tuple(reversed(provs))   # 시간대 효과 상쇄
         for prov in order:
             if (q["id"], prov) in done:
                 continue
@@ -461,7 +468,7 @@ def main() -> int:
             a.update(grade(qmap[a["id"]], a["답변"]))
             res_f.write_text(json.dumps({"answers": answers}, ensure_ascii=False, indent=1), encoding="utf-8")
     summary = {}
-    for prov in ("legacy", "kurev2"):
+    for prov in provs:
         rows = [a for a in answers if a["provider"] == prov]
         cnt = collections.Counter(a["판정"] for a in rows)
         den = len(rows) - cnt.get("판정불가", 0) - cnt.get("폐기", 0)

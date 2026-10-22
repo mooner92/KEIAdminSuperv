@@ -24,6 +24,10 @@ TOPK = int(os.environ.get("RAG_TOPK", "5"))
 # (kure_provider.py). kurev2는 **후보 단계만** 바꾸고 자동첨부·오버레이·게이트는 같은 코드를 탄다.
 # data05 실패 시 legacy로 강등(답변 공백 없음). ⛔ 기본 legacy — 운영 전환은 운영자 결정.
 SEARCH_PROVIDER = os.environ.get("RAG_SEARCH_PROVIDER", "legacy").strip().lower()
+# 결정적 근거 보조(reg_aids.py, 2026-10-22 운영 전 점검): ① 위임전결 별표 행을 '업무·금액구간 → 전결권자' 줄로
+# ② 시행일 질문에 가장 늦은 시행일의 부칙을 근거 맨 앞에(개정일과 구분). 둘 다 원문·approval.json에서만 읽는다.
+APPROVAL_ROWS = os.environ.get("RAG_APPROVAL_ROWS", "1") not in ("0", "", "false", "False")
+EFFECTIVE_ROUTE = os.environ.get("RAG_EFFECTIVE_ROUTE", "1") not in ("0", "", "false", "False")
 # 하이브리드 검색(밀집 KURE-v1 + 어휘 BM25 → RRF 융합). 기본 off — 평가로 개선 입증 후 켠다.
 HYBRID = os.environ.get("RAG_HYBRID", "0") not in ("0", "", "false", "False")
 FUSION_POOL = int(os.environ.get("RAG_FUSION_POOL", "20"))  # 각 검색기에서 뽑는 후보 수
@@ -845,7 +849,7 @@ def suggest_followups(question: str, srcs: list) -> list:
 _GATE_FLAG_KEYS = ("rerank", "graph_expand", "graph_expand_reg", "defterm_route", "amount_route",
                    "impact_route", "graph_expand_action", "graph_expand_gian", "scope_anchor",
                    "value_store", "procedure_pack", "uplaw", "표깨짐", "절단", "효력",
-                   "refusal_retry")
+                   "effective_route", "전결표정리", "provider_fallback", "refusal_retry")
 _CITE_BR_RE = re.compile(r"\[([^\[\]\n]{2,80})\]")
 _CITE_ART_RE = re.compile(r"(제\s*\d+\s*조(?:\s*의\s*\d+)?|별\s*표\s*\d*|별\s*지\s*제?\s*\d*호?)")
 
@@ -894,8 +898,19 @@ def post_answer_notes(question: str, answer: str, context: str, sources=None) ->
     notes = [n for n in (numeric_guard_note(question, answer, context),
                          system_attribution_note(answer, sources),
                          topic_absence_note(question, answer, context),
-                         _currency_note(answer, sources)) if n]
+                         _currency_note(answer, sources),
+                         _effective_note(answer, sources)) if n]
     return "\n\n".join(notes)
+
+
+def _effective_note(answer: str, sources) -> str:
+    """시행일 라우팅 근거가 있는데 답변이 옛 부칙 시행일·개정일만 제시하면 노트(reg_aids, 결정적)."""
+    if not any(s.get("시행일정보") for s in sources or []):
+        return ""
+    try:
+        return _ra().effective_note(answer, sources)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _currency_note(answer: str, sources) -> str:
@@ -1009,7 +1024,8 @@ def _corpus_text() -> str:
             if "corpus_text" not in _state:
                 try:
                     _, col, _ = backend()
-                    docs = col.get(include=["documents"])["documents"]
+                    got = col.get(include=["documents", "metadatas"])
+                    docs = [d for d, m in zip(got["documents"], got["metadatas"]) if not _is_backup_meta(m)]
                     _state["corpus_text"] = "".join(docs).replace(" ", "")
                 except Exception:  # noqa: BLE001
                     _state["corpus_text"] = ""
@@ -1261,6 +1277,9 @@ def reload():
         _kp = _sys.modules.get("kure_provider")   # kurev2 로컬 메타(reg_refs·분류) 캐시도 재색인 기준으로
         if _kp is not None:
             _kp.reset()
+        _rm = _sys.modules.get("reg_aids")
+        if _rm is not None:
+            _rm.reset()
         try:
             import chromadb
             # ⚠ chromadb는 경로별 시스템을 전역 캐시 — 디렉터리 스왑(롤백) 후에도 옛 핸들을 돌려준다.
@@ -1411,14 +1430,79 @@ def refusal_recovery(question: str, first_answer: str, history=None):
     return rec
 
 
+def _ra():
+    import reg_aids
+    return reg_aids
+
+
+def _approval_rows_overlay(srcs, blocks):
+    """위임전결규정 블록의 ○-매트릭스 행 → '업무·금액구간 → 전결권자' 줄(reg_aids, 결정적). blocks/srcs 정합 유지."""
+    try:
+        ra = _ra()
+        for j in range(len(blocks)):
+            new, n = ra.render_block(blocks[j])
+            if new != blocks[j]:
+                blocks[j] = new
+                if j < len(srcs) and n:
+                    srcs[j]["전결표정리"] = n
+    except Exception as e:  # noqa: BLE001 — 실패하면 원문 그대로
+        print(f"⚠ 전결표 행 정리 실패(무시): {e}")
+
+
+# ── 구판 백업 배제(2026-10-22, docs/75 §11) ──────────────────────────────────────
+# corpus_replace·corpus_amend_apply가 교체 전 사본을 `90_관리/_backup/`에 두는데, 운영 색인(kei_regs)에
+# 그 사본(위임전결규정 3종·146청크)이 본 파일과 **같은 규정명·조 라벨**로 들어가 검색·자동첨부의 근거로
+# 쓰였다(대표 20문항 중 4문항 회수 실측). 백업은 현행 근거가 아니다 — 재색인 없이 런타임의 모든 회수
+# 경로(밀집·BM25·자동첨부 인덱스·코퍼스 사전·파생 인덱스 행)에서 뺀다. 원본 파일은 그대로 둔다.
+def _is_backup_path(p) -> bool:
+    return "/_backup/" in "/" + str(p or "")
+
+
+def _is_backup_meta(m) -> bool:
+    return _is_backup_path((m or {}).get("path"))
+
+
+def _backup_paths() -> list:
+    """색인에 들어 있는 백업 경로(메타 원문 그대로 — where $nin 정확 일치용). 1회 캐시."""
+    if "backup_paths" not in _state:
+        _, col, _ = backend()
+        try:
+            metas = col.get(include=["metadatas"])["metadatas"]
+            paths = sorted({m.get("path") for m in metas if _is_backup_meta(m)})
+        except Exception as e:  # noqa: BLE001 — 실패 시 사후 필터만으로 거른다
+            print(f"⚠ 백업 경로 수집 실패(사후 필터로 대체): {e}")
+            paths = []
+        _state.setdefault("backup_paths", paths)
+    return _state["backup_paths"]
+
+
+def _dense_query(col, qv, n: int):
+    """밀집 질의 + 백업 배제. where $nin(색인 단계 필터) → 실패 시 넉넉히 받아 사후 제외."""
+    inc = ["documents", "metadatas", "distances"]
+    bp = _backup_paths()
+    r = None
+    if bp:
+        try:
+            r = col.query(query_embeddings=[qv], n_results=n, where={"path": {"$nin": bp}}, include=inc)
+        except Exception as e:  # noqa: BLE001
+            print(f"⚠ 백업 배제 where 실패 → 사후 제외: {e}")
+    if r is None:
+        r = col.query(query_embeddings=[qv], n_results=n * (4 if bp else 1), include=inc)
+    rows = [(i, d, m, dist) for i, d, m, dist in zip(r["ids"][0], r["documents"][0], r["metadatas"][0],
+                                                     r["distances"][0]) if not _is_backup_meta(m)][:n]
+    return [x[0] for x in rows], {i: (d, m, dist) for i, d, m, dist in rows}
+
+
 def _ensure_bm25():
     """첫 하이브리드 사용 시 컬렉션 전체로 BM25 어휘 인덱스 구축(스레드 안전, 1회)."""
     if "bm25" not in _state:
         with _lock:
             if "bm25" not in _state:
                 _, col, _ = backend()
-                got = col.get(include=["documents", "metadatas"])  # 전체 청크
-                ids, docs, metas = got["ids"], got["documents"], got["metadatas"]
+                got = col.get(include=["documents", "metadatas"])  # 전체 청크(구판 백업 제외)
+                keep = [(i, d, m) for i, d, m in zip(got["ids"], got["documents"], got["metadatas"])
+                        if not _is_backup_meta(m)]
+                ids, docs, metas = [x[0] for x in keep], [x[1] for x in keep], [x[2] for x in keep]
                 from bm25_index import BM25
                 _state["allmap"] = {i: (d, m) for i, d, m in zip(ids, docs, metas)}
                 _state["bm25"] = BM25(ids, docs)
@@ -1504,6 +1588,8 @@ def _ensure_byeol_index():
                 got = col.get(include=["metadatas", "documents"])
                 idx, bmap = {}, {}
                 for i, m, d in zip(got["ids"], got["metadatas"], got["documents"]):
+                    if _is_backup_meta(m):   # 구판 백업은 자동첨부 근거 아님
+                        continue
                     if (m.get("별표") or "") != "Y" or not (m.get("refs") or "").strip():
                         continue
                     name = (m.get("규정명") or "").strip()
@@ -1527,7 +1613,7 @@ def _ensure_value_store() -> list:
                         rows = json.loads(open(VALUE_STORE_PATH, encoding="utf-8").read()).get("rows", [])
                 except Exception as e:  # noqa: BLE001
                     print(f"⚠ 수치 스토어 로드 실패(빈 스토어로 진행): {e}")
-                _state["value_store"] = rows
+                _state["value_store"] = [r for r in rows if not _is_backup_path(r.get("파일"))]   # 구판 백업 행 제외
     return _state["value_store"]
 
 
@@ -1556,7 +1642,10 @@ def _ensure_defterms():
             if "defterms" not in _state:
                 try:
                     with open(os.path.join(INDEX_DIR, "defterms.json"), encoding="utf-8") as f:
-                        _state["defterms"] = json.load(f).get("terms", {})
+                        terms = json.load(f).get("terms", {})
+                    # 구판 백업에서 뽑힌 정의 바인딩 제외(빈 용어는 삭제)
+                    terms = {t: [b for b in bs if not _is_backup_path(b.get("path"))] for t, bs in terms.items()}
+                    _state["defterms"] = {t: bs for t, bs in terms.items() if bs}
                 except Exception:  # noqa: BLE001 — 인덱스 부재 시 빈 맵(라우팅 무발동)
                     _state["defterms"] = {}
     return _state["defterms"]
@@ -1584,6 +1673,8 @@ def _ensure_article_index():
                 got = col.get(include=["metadatas", "documents"])
                 idx, amap = {}, {}
                 for i, m, d in zip(got["ids"], got["metadatas"], got["documents"]):
+                    if _is_backup_meta(m):   # 구판 백업은 자동첨부 근거 아님
+                        continue
                     if (m.get("type") or "") != "regulation":
                         continue
                     jo = _jo_key(m.get("조") or "")
@@ -1613,7 +1704,11 @@ def _load_index(name: str, default):
 
 def _ensure_article_status():
     """01k article_status.json → {규정명#제N조: {status,삭제일,최근개정일,신설,개정횟수}}."""
-    return _load_index("article_status.json", {"articles": {}}).get("articles", {})
+    if "article_status_live" not in _state:
+        arts = _load_index("article_status.json", {"articles": {}}).get("articles", {})
+        # 구판 백업 경로로 기록된 항목은 버린다(효력·개정일 배지를 백업 기준으로 붙이지 않게) — 2026-10-22
+        _state["article_status_live"] = {k: v for k, v in arts.items() if not _is_backup_path(v.get("path"))}
+    return _state["article_status_live"]
 
 
 def _ensure_clause_xref():
@@ -1661,6 +1756,8 @@ def _ensure_action_index():
                 got = col.get(include=["metadatas", "documents"])
                 sys_chunks = []  # (id, 라벨, doc, meta)
                 for i, m, d in zip(got["ids"], got["metadatas"], got["documents"]):
+                    if _is_backup_meta(m):   # 구판 백업은 자동첨부 근거 아님
+                        continue
                     if (m.get("type") or "") != "system":
                         continue
                     label = (m.get("조") or "").strip()
@@ -1690,6 +1787,8 @@ def _ensure_gian_hub():
                 got = col.get(include=["metadatas", "documents"])
                 best = None
                 for i, m, d in zip(got["ids"], got["metadatas"], got["documents"]):
+                    if _is_backup_meta(m):   # 구판 백업은 자동첨부 근거 아님
+                        continue
                     if (m.get("type") or "") != "system":
                         continue
                     name = m.get("규정명") or ""
@@ -1727,10 +1826,14 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
             kure = _kp.search(query, k)
             use_hybrid = use_rerank = False
         except Exception as e:  # noqa: BLE001 — data05 장애가 답변을 막지 않게(메시지엔 상태·사유만)
-            kure, kure_fallback = None, True
+            kind = getattr(e, "kind", "") or "error"
+            kure, kure_fallback = None, kind
             if _kp is not None:
-                _kp.STATS["errors"] += 1; _kp.STATS["fallbacks"] += 1; _kp.STATS["last_error"] = str(e)[:200]
-            print(f"⚠ kurev2 검색 실패 → legacy로 강등: {str(e)[:200]}")
+                _kp.note_failure(kind, str(e))
+            if kind == "auth":   # 401/403 — 일시 장애가 아니라 키·권한 설정 오류다(정상처럼 숨기지 않는다)
+                print(f"⛔ kurev2 인증·권한 오류 — 키/권한 설정 확인 필요, legacy로 강등: {str(e)[:200]}")
+            else:
+                print(f"⚠ kurev2 검색 실패({kind}) → legacy로 강등: {str(e)[:200]}")
     pool = k
     if use_hybrid:
         pool = max(pool, FUSION_POOL)
@@ -1741,11 +1844,7 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
 
     if kure is None:
         qv = embed.encode([query], normalize_embeddings=True)[0].tolist()
-        r = col.query(query_embeddings=[qv], n_results=pool,
-                      include=["documents", "metadatas", "distances"])
-        dense_ids = r["ids"][0]
-        dense = {i: (doc, m, dist) for i, doc, m, dist
-                 in zip(dense_ids, r["documents"][0], r["metadatas"][0], r["distances"][0])}
+        dense_ids, dense = _dense_query(col, qv, pool)   # 구판 백업 제외
     else:
         qv = None   # 로컬 임베딩은 필요한 보조 조회(절차 팩 ⓒ)에서만 지연 계산
         dense_ids = list(kure["order"])
@@ -1958,6 +2057,27 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
                     blocks.insert(0, f"[{s2['tag']} · 용어 정의: {t}(자동첨부)]\n{d2}")
         except Exception as e:  # noqa: BLE001 — 라우팅 실패는 기본 회수로 우아하게 강등
             print(f"⚠ 정의어 라우팅 실패(무시): {e}")
+
+    # 시행일 라우팅(2026-10-22, reg_aids): '언제부터 시행/적용'류 질문 → 대상 규정의 부칙 시행일을 원문 문장
+    # 그대로 근거 **맨 앞**에. 가장 늦은 시행일의 부칙을 표시하고 개정일과 구분(옛 부칙 날짜 오답 실측 2건).
+    # 날짜를 못 찾으면 '확인 필요'만 적는다(추측 금지). ⛔ 날짜를 코드에 두지 않는다 — 원문에서 매번 읽는다.
+    if EFFECTIVE_ROUTE and _ra().EFF_Q_RE.search(query):
+        try:
+            ra = _ra()
+            name = ra.target_regulation(query, srcs)
+            ri = ra.reg_index().get(name) if name else None
+            if ri:
+                info = ra.effective_info(ri["path"], name, ri.get("개정일", ""))
+                lt = info.get("latest") or {}
+                s2 = {"tag": f"{name} 부칙(시행일)", "규정명": name, "조": lt.get("header", "부칙"),
+                      "분류": "", "type": "regulation",
+                      "slug": os.path.splitext(os.path.basename(ri["path"]))[0],
+                      "snippet": lt.get("sentence", "시행일 확인 필요")[:240], "distance": None,
+                      "effective_route": True, "시행일정보": info}
+                srcs.insert(0, s2)
+                blocks.insert(0, ra.effective_block(info))
+        except Exception as e:  # noqa: BLE001 — 라우팅 실패는 기본 회수로 우아하게 강등
+            print(f"⚠ 시행일 라우팅 실패(무시): {e}")
 
     # 금액 판정 라우팅(specs/06 D3, RAG_AMOUNT_ROUTE): 금액+절차 질문에 amount_judge의 결정적
     # 판정을 근거 맨 앞 첨부 — 판정·근거(별표 원문행)는 룰 테이블 그대로, LLM은 서술만(환각 0).
@@ -2212,6 +2332,9 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
         except Exception as e:  # noqa: BLE001 — 레이어 실패는 기본 회수로 우아하게 강등
             print(f"⚠ 상위 법령 레이어 실패(무시): {e}")
 
+    if APPROVAL_ROWS:
+        _approval_rows_overlay(srcs, blocks)
+
     # 표 무결성 격리(P0-3, docs/22): 손상 표 블록에 경고 라벨 — 수치 게이트(P0-1)와 UI 배지가 소비.
     if TABLE_GUARD:
         try:
@@ -2226,9 +2349,9 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
         srcs[:] = srcs[: len(blocks)]
     if truncated_last and srcs:
         srcs[-1]["절단"] = True  # UI '일부 반영' 배지 — 뒷부분은 LLM에 전달되지 않음
-    if kure_fallback:   # kurev2 선택인데 data05 실패로 legacy 결과 — 텔레메트리·평가가 구분할 수 있게
+    if kure_fallback:   # kurev2 선택인데 data05 실패로 legacy 결과 — 종류(auth|unavailable|connect|…)를 남긴다
         for s in srcs:
-            s["provider_fallback"] = True
+            s["provider_fallback"] = kure_fallback
     return "\n\n---\n\n".join(blocks), srcs
 
 
@@ -2357,6 +2480,11 @@ def warmup():
             _topic_nouns("워밍업 질문")
         except Exception as e:  # noqa: BLE001
             print(f"⚠ 주제 게이트 워밍업 실패(런타임에 무음 강등): {e}")
+    try:   # 결정적 보조 예열(볼트 규정 목록·전결표 정렬)
+        _ra().reg_index()
+        _ra()._matrix()
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠ reg_aids 워밍업 실패(요청 시 재시도): {e}")
     if SEARCH_PROVIDER == "kurev2":
         # 로컬 메타(분류·reg_refs) 사전 + data05 문서 목록(조문·목차 도구의 규정명→doc_id) 예열
         try:

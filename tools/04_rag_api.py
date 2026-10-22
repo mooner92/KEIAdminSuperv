@@ -151,8 +151,12 @@ def health():
     if rag_core.SEARCH_PROVIDER == "kurev2":   # 메모리 카운터만(네트워크·키 미사용)
         try:
             import kure_provider
-            out["kure"] = {k: kure_provider.STATS[k] for k in
-                           ("release_id", "search", "errors", "fallbacks", "last_error")}
+            st = kure_provider.health_state()
+            out["kure"] = {"state": st, **{k: kure_provider.STATS[k] for k in
+                           ("release_id", "search", "errors", "fallbacks", "auth_errors",
+                            "last_error_kind", "last_error")}}
+            if st in ("auth", "config"):   # 키·권한 설정 오류는 정상처럼 숨기지 않는다(legacy로 답하고 있어도)
+                out["status"] = "degraded"
         except Exception as e:  # noqa: BLE001
             out["kure"] = {"error": type(e).__name__}
     return out

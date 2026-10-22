@@ -34,12 +34,23 @@ _ALLOWED = ("/v1/health", "/v1/regs/")
 
 
 class KureError(Exception):
-    """data05 호출 실패. 메시지에는 상태 코드·error·reason만 담는다(본문·키 없음)."""
+    """data05 호출 실패. 메시지에는 상태 코드·error·reason만 담는다(본문·키 없음).
 
-    def __init__(self, msg: str, status: int | None = None, body: dict | None = None):
+    kind — 호출자가 다르게 다뤄야 하는 종류:
+      auth        401·403(키 없음·불일치·권한 밖) — 일시 장애가 아니라 **설정·권한 오류**. 정상처럼 숨기지 않는다.
+      unavailable 429·5xx(대기열·기동 중·서버 오류) — 일시 장애(냉각 후 재시도)
+      connect     접속·TLS·시간 초과 — 일시 장애(냉각 후 재시도)
+      config      키·CA 파일 없음·권한 600 초과·허용 밖 경로 — 설정 오류
+      cooldown    직전 장애로 냉각 중(호출하지 않음)
+      http        그 밖의 HTTP 오류(404·422 등)"""
+
+    def __init__(self, msg: str, status: int | None = None, body: dict | None = None, kind: str = ""):
         super().__init__(msg)
         self.status = status
         self.body = body or {}
+        self.kind = kind or ("auth" if status in (401, 403) else
+                             "unavailable" if (status == 429 or (status or 0) >= 500) else
+                             "http" if status else "config")
 
 
 class KureClient:
@@ -58,11 +69,11 @@ class KureClient:
     def _load_key(self) -> str:
         st = os.stat(self.key_file)
         if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise KureError("키 파일 권한이 600보다 넓어 사용하지 않습니다")
+            raise KureError("키 파일 권한이 600보다 넓어 사용하지 않습니다", kind="config")
         with open(self.key_file, encoding="utf-8") as f:
             key = f.read().strip()
         if not key:
-            raise KureError("키 파일이 비어 있습니다")
+            raise KureError("키 파일이 비어 있습니다", kind="config")
         return key
 
     def _http(self) -> httpx.Client:
@@ -70,7 +81,7 @@ class KureClient:
             with self._lock:
                 if self._client is None:
                     if not os.path.isfile(self.ca_file):
-                        raise KureError("CA 파일 없음")
+                        raise KureError("CA 파일 없음", kind="config")
                     self._key = self._load_key()
                     ctx = ssl.create_default_context(cafile=self.ca_file)   # 검증 켬(끄는 경로 없음)
                     self._client = httpx.Client(base_url=self.base, verify=ctx, timeout=self.timeout,
@@ -84,9 +95,9 @@ class KureClient:
     def _request(self, method: str, path: str, *, params=None, json=None, auth: bool = True,
                  ok=(200,)) -> tuple[int, dict]:
         if not path.startswith(_ALLOWED):
-            raise KureError("허용되지 않은 경로(규정 조회 전용 클라이언트)")
+            raise KureError("허용되지 않은 경로(규정 조회 전용 클라이언트)", kind="config")
         if not self.available():
-            raise KureError("data05 일시 차단(직전 실패 후 대기 중)")
+            raise KureError("data05 일시 차단(직전 실패 후 대기 중)", kind="cooldown")
         c = self._http()
         headers = {"X-API-Key": self._key} if auth else {}
         for attempt in range(RETRIES + 1):
@@ -94,7 +105,7 @@ class KureClient:
                 r = c.request(method, path, params=params, json=json, headers=headers)
             except httpx.HTTPError as e:   # 연결·TLS·시간 초과 — 재시도 없이 강등
                 self._down_until = time.monotonic() + COOLDOWN
-                raise KureError(f"접속 실패({type(e).__name__})") from None
+                raise KureError(f"접속 실패({type(e).__name__})", kind="connect") from None
             if r.status_code in (429, 503) and attempt < RETRIES:
                 try:
                     wait = float(r.headers.get("Retry-After", "5"))

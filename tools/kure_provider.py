@@ -67,7 +67,26 @@ CURRENCY_NOTE_TITLE = "⚠️ **현행 여부 확인**"   # refusal_detect.NOTE_
 
 _lock = threading.Lock()
 _cache: dict = {}
-STATS = {"search": 0, "search_ms": 0, "errors": 0, "fallbacks": 0, "last_error": "", "release_id": ""}
+STATS = {"search": 0, "search_ms": 0, "errors": 0, "fallbacks": 0, "auth_errors": 0, "last_error": "",
+         "last_error_kind": "", "last_error_at": 0.0, "last_ok_at": 0.0, "release_id": ""}
+
+
+def note_failure(kind: str, msg: str):
+    """검색 실패 기록(rag_core가 legacy로 강등할 때). 메시지는 상태·사유만(본문·키 없음)."""
+    STATS["errors"] += 1
+    STATS["fallbacks"] += 1
+    if kind == "auth":
+        STATS["auth_errors"] += 1
+    STATS["last_error"] = (msg or "")[:200]
+    STATS["last_error_kind"] = kind
+    STATS["last_error_at"] = time.time()
+
+
+def health_state() -> str:
+    """/health용: 마지막 사건이 실패면 그 종류. 인증·권한·설정 오류는 성공이 올 때까지 'degraded'로 남긴다."""
+    if STATS["last_error_at"] and STATS["last_error_at"] >= STATS["last_ok_at"]:
+        return STATS["last_error_kind"] or "error"
+    return "ok"
 
 
 def nfc(s: str) -> str:
@@ -151,7 +170,7 @@ def _local_meta():
                         continue
                     for m in metas:
                         p = nfc(m.get("path") or "")
-                        if not p:
+                        if not p or rag_core._is_backup_path(p):   # 구판 백업 메타는 보강 근거로 쓰지 않음
                             continue
                         if p not in by_path:
                             by_path[p] = {k: m.get(k) for k in ("분류", "검수상태", "규정번호", "개정일", "적용강도")
@@ -282,6 +301,7 @@ def search(query: str, k: int, pool: int = POOL) -> dict:
     body = kure_client.client().regs_search(query, k=pool, mode="flat", doc_types=None, include_hidden=False)
     STATS["search"] += 1
     STATS["search_ms"] += int((time.monotonic() - t0) * 1000)
+    STATS["last_ok_at"] = time.time()
     STATS["release_id"] = body.get("release_id", "")
     groups = {g.get("id"): g.get("hits") or [] for g in body.get("groups") or []}
     entries, order, uplaw = {}, [], []

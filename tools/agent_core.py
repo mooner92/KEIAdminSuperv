@@ -104,6 +104,9 @@ VERIFY_PROMPT = (
     "② 값·조건: 금액·기한·비율·징계 수준·적용 조건이 [근거] 문장에 그대로 있는가? 근거에 없는 조건·구분"
     "(예: '유형에 따라')은 지운다. 표에서 읽은 값은 같은 행·열인지 다시 확인한다.\n"
     "③ 빠뜨린 근거: '확인되지 않습니다'라고 쓴 항목이 실제로 [근거]에 있으면 그 내용으로 답한다.\n"
+    "④ 전결·시행일: 전결권자·금액 기준은 [근거]의 **같은 줄**에 있는 업무·금액구간·전결권자를 함께 맞춰 보고,"
+    " 시행일은 부칙의 시행일 문장(가장 늦은 시행일의 부칙)으로 답하며 개정일과 구별한다."
+    " 줄이나 부칙을 특정하지 못하면 추측하지 말고 확인이 필요하다고 답한다.\n"
     "답변이 이미 맞으면 같은 내용을 그대로 다시 쓴다. 형식(첫 줄 굵은 결론·출처·면책)은 시스템 규칙대로."
 )
 
@@ -160,6 +163,10 @@ def _jo_norm(s: str) -> str:
 def _chunks_of(name: str) -> list:
     _, col, _ = rag_core.backend()
     got = col.get(where={"규정명": name}, include=["documents", "metadatas"])
+    # 구판 백업(90_관리/_backup)은 같은 규정명이라 섞인다 — 열람·목차 근거에서 제외(2026-10-22)
+    keep = [(i, d, m) for i, d, m in zip(got["ids"], got["documents"], got["metadatas"])
+            if not rag_core._is_backup_meta(m)]
+    got = {"ids": [x[0] for x in keep], "documents": [x[1] for x in keep], "metadatas": [x[2] for x in keep]}
 
     def order(i):
         m = re.search(r"#(\d+)$", i)
@@ -171,6 +178,8 @@ def _finish(srcs: list, blocks: list) -> dict:
     """retrieve와 같은 신뢰 오버레이(삭제 조문 경고·표 손상 라벨) 후 근거 텍스트로."""
     if srcs:
         rag_core._overlay_article_status(srcs, blocks)
+        if rag_core.APPROVAL_ROWS:   # 위임전결 별표 행 → 업무·금액구간·전결권자 줄(검색 결과와 같은 변환)
+            rag_core._approval_rows_overlay(srcs, blocks)
         rag_core._overlay_table_integrity(srcs, blocks)
     return {"text": "\n\n---\n\n".join(blocks), "sources": srcs}
 
@@ -197,13 +206,26 @@ def _kure_on() -> bool:
     return rag_core.SEARCH_PROVIDER == "kurev2"
 
 
+def _kure_failed(e: Exception, what: str):
+    kind = getattr(e, "kind", "") or "error"
+    try:
+        import kure_provider
+        kure_provider.note_failure(kind, str(e))
+    except Exception:  # noqa: BLE001
+        pass
+    if kind == "auth":
+        print(f"[agent] ⛔ kurev2 {what} 인증·권한 오류 — 키/권한 설정 확인 필요, 로컬로 강등: {str(e)[:160]}")
+    else:
+        print(f"[agent] ⚠ kurev2 {what} 실패({kind}) → 로컬로 강등: {str(e)[:160]}")
+
+
 def _kure_article(regulation: str, article: str) -> dict | None:
     """kurev2: data05 조문 열람(GET /v1/regs/docs/{doc_id}/articles/{ref}). 실패면 None(legacy 강등)."""
     try:
         import kure_provider
         r = kure_provider.article(regulation, article, rag_core.CTX_MAX_CHARS)
-    except Exception as e:  # noqa: BLE001 — data05 장애는 로컬 열람으로 강등
-        print(f"[agent] ⚠ kurev2 조문 열람 실패 → legacy: {str(e)[:160]}")
+    except Exception as e:  # noqa: BLE001 — data05 장애는 로컬 열람으로 강등(인증·권한 오류는 따로 기록)
+        _kure_failed(e, "조문 열람")
         return None
     if r.get("error"):
         return {"text": r["error"], "sources": []}
@@ -219,7 +241,7 @@ def _kure_toc(regulation: str) -> dict | None:
         import kure_provider
         r = kure_provider.toc(regulation)
     except Exception as e:  # noqa: BLE001
-        print(f"[agent] ⚠ kurev2 목차 실패 → legacy: {str(e)[:160]}")
+        _kure_failed(e, "목차")
         return None
     return {"text": r.get("error") or r["text"], "sources": []}
 

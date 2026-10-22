@@ -40,7 +40,11 @@ def _clean_level(s: str) -> str:
 
 
 def _find_reg_file(vault: str):
-    for md in Path(vault).rglob("*.md"):
+    # 정렬 + 백업 제외 — rglob 순서는 파일시스템 순이라 `90_관리/_backup`의 구판 사본(같은 규정명)이
+    # 먼저 잡힐 수 있었다(2026-10-22 점검).
+    for md in sorted(Path(vault).rglob("*.md")):
+        if vp.is_backup_path(md.relative_to(vault)):
+            continue
         meta, _ = vp.split_frontmatter(md.read_text(encoding="utf-8"))
         if meta.get("규정명") == _REG:
             return md
