@@ -1,7 +1,7 @@
 # docs/75 — data05 KURE v2 검색 제공자(kurev2) 연결
 
 > 지시(2026-10-22): "data05 API r02 연결을 진행 … 운영 전환은 하지 않는다 · 검색 제공자 legacy/kurev2(기본 legacy) · basis 97개로 줄이지 마라 · absent 의미 유지 · v1_chunk_ids 미사용 · 운영 채팅 기록 없이 대표 20문항 비교"
-> 상태: **구현·시험 완료, 운영 미전환**(기본값 legacy) · 2026-10-22 · 브랜치 `feat/kurev2-provider`
+> 상태: **운영(3101) 전환 완료 2026-10-22 12:03 KST** — 운영 `RAG_SEARCH_PROVIDER=kurev2`(코드 기본값은 여전히 legacy, 테스트 3100은 legacy) · 브랜치 `feat/kurev2-provider`
 > 인계 묶음: `kure-api-horong_r20261021-02_v1`(release `r20261021-02`) · 사전 대조: r01 `HORONG_DATA05_PRECHECK.md`(작업 폴더, 비커밋)
 
 ## 1. 한 줄 요약
@@ -174,5 +174,17 @@ data05 장애면 legacy로 강등한다(답변 공백 없음). 기본값은 lega
   (성공이 다시 올 때까지 유지) · `auth_errors` 카운터. 일시 장애(503·접속)는 60초 냉각 후 재시도.
 - 회귀: `test_kure_failover.py`(격리 시험 클라이언트 `httpx.MockTransport` — data05 무접촉) · `test_reg_aids.py`(합성 볼트).
 
+## 12. 운영 배포 기록(2026-10-22)
+| 항목 | 내용 |
+|---|---|
+| 배포 전 상태 | 운영 트리 `/home/mhchoi/kei-dev-0703` main = 49a035f(dev와 동일), 검색 legacy |
+| 반영 방식 | main을 `feat/kurev2-provider`로 **fast-forward**(이 기능 커밋만 — dev의 다른 변경 없음) · 파생 인덱스 3개(article_status·value_store·defterms)는 **백업 영향분만** 교정본으로 교체(§11-1) · `deploy/ecosystem.prod.config.js`에 `RAG_SEARCH_PROVIDER=kurev2`·`KURE_BASE`·`KURE_CA_FILE`·`KURE_API_KEY_FILE`(경로만) |
+| 재시작 | `kei-rag-api`만 — 12:02:47(1차, 7d2ce87) · 12:06:50(2차, fa82196 에이전트 중복 제거 표지 병합 수정). `kei-guide`·3100·기타 서비스 무접촉 |
+| 배포 후 확인 | `/health` status ok · `search_provider=kurev2` · `kure.state=ok`(오류·강등 0) · 3101 랜딩 200·콘텐츠 302·비로그인 채팅 401(게이트 유지) · 루프백 API 확인(무상태 `/v1/chat/completions`, 채팅 기록 없음): 시행일·전결 금액·전결표 행 정리·내부기준 표지·상위법령 분리·현행 확인 노트·백업 근거 0 · 호롱 키 기록물 search/doc 403 유지 |
+| 미확인 | 브라우저 로그인 후 실제 채팅 화면 확인(인증 우회 안 함) |
+| 백업 | `~/horong-kurev2-deploy-20261022/`(700): 배포 전 HEAD·운영 설정·파생 인덱스 4종·PM2 dump/기록(600) · 로컬 태그 `backup/pre-kurev2-20261022` |
+| 되돌리기 | ① 빠른 전환만: 설정의 `RAG_SEARCH_PROVIDER`를 `legacy`로 → `pm2 restart deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`) ② 전체: `git -C /home/mhchoi/kei-dev-0703 reset --hard 49a035f` + `index_before/*.json`을 `tools/index/`로 복원 + 같은 재시작. ⛔ 백업 배제·추출기 수정까지 되돌리게 되므로 ①을 먼저 |
+
 ## 진행 기록
 - 2026-10-22: r02 실접속 8/8(§2-1) → 어댑터·회귀 21종 → 실데이터 도구 확인 → 대표 20문항 순차 비교(운영 무접촉) — 브랜치 `feat/kurev2-provider`(로컬).
+- 2026-10-22(2차): 운영 전 보강(§11) → 회귀(도구 20벌·장애 10종·보조 10종) → 알려진 오류 6문항·나머지 14문항 재시험 → 운영 전환(§12).
