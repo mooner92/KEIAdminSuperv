@@ -64,6 +64,7 @@ export type Message = {
   created_at: number;
   feedback?: Feedback; // 이 사용자의 답변 평가(👍/👎). 없으면 null
   feedback_reason?: string; // 👎 사유(선택)
+  refused?: boolean; // 서버 거부 판정(refusal_detect, 결론부 기준) — 일부 항목 미확인은 false
 };
 // 관리자 피드백 신호(개인정보 보호: 질문·답변 본문 미포함 — 규정 메타 + 사유만)
 // 표 복원 검수(docs/24): 01p 복원 제안 — rows 셀 안 <br>은 UI에서 줄바꿈으로 렌더

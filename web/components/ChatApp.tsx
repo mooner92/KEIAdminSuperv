@@ -47,6 +47,16 @@ const SITU_PRIMARY = 6; // 기본 노출 칩 수 — 나머지는 '더 보기'�
 // 백엔드 REFUSAL_RE(통계용)와 동일 계열이나 보수적: '규정에서 확인' 단독은
 // 긍정문("규정에서 확인할 수 있습니다") 오탐 소지가 있어 제외.
 const REFUSAL_UI_RE = /확인되지\s*않|확인할\s*수\s*없|찾을\s*수\s*없|근거가\s*없/;
+// 서버 판정이 없는 옛 메시지용 근사: 결론 줄(첫 실질 문단의 첫 줄)만 본다 — refusal_detect.is_full_refusal과 같은 범위.
+function isRefusalHead(text: string): boolean {
+  if ((text || "").includes("ℹ️ **업무 확인 요청**")) return false; // 되묻기 답은 전체 거절 아님
+  for (const para of (text || "").trim().split(/\n\s*\n/)) {
+    const line = para.trim().split("\n")[0];
+    if (line.startsWith("⚠️") || line.startsWith("ℹ️")) continue;
+    if ((line.match(/[가-힣]/g) || []).length >= 4) return /확인되지\s*않|확인할\s*수\s*없/.test(line.slice(0, 200));
+  }
+  return false;
+}
 const STREAM_ID = -3;
 
 // 간단 타임스탬프: 오늘이면 "오후 2:31", 이전이면 "7/8" (요청: 간단하게만)
@@ -221,7 +231,10 @@ export default function ChatApp({
     const m =
       messages.find((x) => x.id === activeMsgId && x.role === "assistant") ||
       [...messages].reverse().find((x) => x.role === "assistant");
-    return !!m && /확인되지\s*않|확인할\s*수\s*없/.test(m.content || "");
+    if (!m) return false;
+    // 서버 거부 판정(결론부 기준)을 우선 — 본문 일부의 '확인되지 않습니다'(부분 항목 미확인)를 전체 거절로 보지 않는다.
+    if (typeof m.refused === "boolean") return m.refused;
+    return isRefusalHead(m.content || "");
   }, [messages, activeMsgId]);
   // v1 ⑧(S3-#39): 미검수는 카드마다 반복하지 않고 헤더에서 1회 집계(검수상태 값은 불변)
   const reviewedCnt = activeSources.filter((s) => titleToStatus.get(s.규정명) === "검수완료").length;
@@ -817,7 +830,7 @@ export default function ChatApp({
                     ) : null}
                     {/* 부서 문의 핸드오프(docs/38 §A ★) — 거부 답변만. 컴팩트 보조 줄(선택 옵션임을
                         분명히 — 큰 박스는 '순차 단계'처럼 읽힘). 질문+참고 조문+기준일을 복사 한 번으로 준비 */}
-                    {handoffOn && m.id > 0 && m.content && !isTruncated(m) && REFUSAL_UI_RE.test(m.content) ? (
+                    {handoffOn && m.id > 0 && m.content && !isTruncated(m) && (typeof m.refused === "boolean" ? m.refused : REFUSAL_UI_RE.test(m.content)) ? (
                       <div className={styles.handoff}>
                         <span className={styles.handoffText}>🤝 문서 밖 내용이면 담당 부서에 문의해 보세요.</span>
                         <button type="button" className={styles.handoffBtn} onClick={() => copyHandoff(m)}
