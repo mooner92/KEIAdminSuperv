@@ -13,6 +13,7 @@ import { useFlag } from "../lib/flags";
 import { useBackClose } from "../lib/useBackClose";
 import { CORPUS_AS_OF, SITE_NAME } from "../lib/site";
 import { track } from "../lib/track";
+import { isRefusedMessage, progressText } from "../lib/chatDisplay";
 import styles from "./ChatApp.module.css";
 
 const EXAMPLES = [
@@ -47,16 +48,6 @@ const SITU_PRIMARY = 6; // 기본 노출 칩 수 — 나머지는 '더 보기'�
 // 백엔드 REFUSAL_RE(통계용)와 동일 계열이나 보수적: '규정에서 확인' 단독은
 // 긍정문("규정에서 확인할 수 있습니다") 오탐 소지가 있어 제외.
 const REFUSAL_UI_RE = /확인되지\s*않|확인할\s*수\s*없|찾을\s*수\s*없|근거가\s*없/;
-// 서버 판정이 없는 옛 메시지용 근사: 결론 줄(첫 실질 문단의 첫 줄)만 본다 — refusal_detect.is_full_refusal과 같은 범위.
-function isRefusalHead(text: string): boolean {
-  if ((text || "").includes("ℹ️ **업무 확인 요청**")) return false; // 되묻기 답은 전체 거절 아님
-  for (const para of (text || "").trim().split(/\n\s*\n/)) {
-    const line = para.trim().split("\n")[0];
-    if (line.startsWith("⚠️") || line.startsWith("ℹ️")) continue;
-    if ((line.match(/[가-힣]/g) || []).length >= 4) return /확인되지\s*않|확인할\s*수\s*없/.test(line.slice(0, 200));
-  }
-  return false;
-}
 const STREAM_ID = -3;
 
 // 간단 타임스탬프: 오늘이면 "오후 2:31", 이전이면 "7/8" (요청: 간단하게만)
@@ -231,10 +222,7 @@ export default function ChatApp({
     const m =
       messages.find((x) => x.id === activeMsgId && x.role === "assistant") ||
       [...messages].reverse().find((x) => x.role === "assistant");
-    if (!m) return false;
-    // 서버 거부 판정(결론부 기준)을 우선 — 본문 일부의 '확인되지 않습니다'(부분 항목 미확인)를 전체 거절로 보지 않는다.
-    if (typeof m.refused === "boolean") return m.refused;
-    return isRefusalHead(m.content || "");
+    return !!m && isRefusedMessage(m);
   }, [messages, activeMsgId]);
   // v1 ⑧(S3-#39): 미검수는 카드마다 반복하지 않고 헤더에서 1회 집계(검수상태 값은 불변)
   const reviewedCnt = activeSources.filter((s) => titleToStatus.get(s.규정명) === "검수완료").length;
@@ -374,8 +362,10 @@ export default function ChatApp({
     setActiveMsgId(STREAM_ID);
     try {
       await api.sendMessageStream(chatId, q, {
-        onProgress: (st) =>
-          setSteps((prev) => (prev.length && prev[prev.length - 1].label === st.label ? prev : [...prev, st])),
+        onProgress: (raw) => {
+          const st = { stage: raw.stage, label: progressText(raw) }; // 서버 라벨 대신 사용자용 문구(내부 검색어 비노출)
+          setSteps((prev) => (prev.length && prev[prev.length - 1].label === st.label ? prev : [...prev, st]));
+        },
         onMeta: (sources, user) => {
           setPhase("write"); // 근거 도착 — '답변 작성 중'으로 전환
           setMessages((prev) =>
