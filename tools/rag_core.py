@@ -28,6 +28,8 @@ SEARCH_PROVIDER = os.environ.get("RAG_SEARCH_PROVIDER", "legacy").strip().lower(
 # ② 시행일 질문에 가장 늦은 시행일의 부칙을 근거 맨 앞에(개정일과 구분). 둘 다 원문·approval.json에서만 읽는다.
 APPROVAL_ROWS = os.environ.get("RAG_APPROVAL_ROWS", "1") not in ("0", "", "false", "False")
 EFFECTIVE_ROUTE = os.environ.get("RAG_EFFECTIVE_ROUTE", "1") not in ("0", "", "false", "False")
+# ③ 전결 업무 확인(2026-10-23): 권한자를 묻고 금액이 있는데 금액 판정이 업무를 특정 못 하면 후보 행·되묻기 지시.
+APPROVAL_SCOPE = os.environ.get("RAG_APPROVAL_SCOPE", "1") not in ("0", "", "false", "False")
 # 하이브리드 검색(밀집 KURE-v1 + 어휘 BM25 → RRF 융합). 기본 off — 평가로 개선 입증 후 켠다.
 HYBRID = os.environ.get("RAG_HYBRID", "0") not in ("0", "", "false", "False")
 FUSION_POOL = int(os.environ.get("RAG_FUSION_POOL", "20"))  # 각 검색기에서 뽑는 후보 수
@@ -849,7 +851,7 @@ def suggest_followups(question: str, srcs: list) -> list:
 _GATE_FLAG_KEYS = ("rerank", "graph_expand", "graph_expand_reg", "defterm_route", "amount_route",
                    "impact_route", "graph_expand_action", "graph_expand_gian", "scope_anchor",
                    "value_store", "procedure_pack", "uplaw", "표깨짐", "절단", "효력",
-                   "effective_route", "전결표정리", "provider_fallback", "refusal_retry")
+                   "effective_route", "전결표정리", "provider_fallback", "approval_scope", "refusal_retry")
 _CITE_BR_RE = re.compile(r"\[([^\[\]\n]{2,80})\]")
 _CITE_ART_RE = re.compile(r"(제\s*\d+\s*조(?:\s*의\s*\d+)?|별\s*표\s*\d*|별\s*지\s*제?\s*\d*호?)")
 
@@ -899,8 +901,19 @@ def post_answer_notes(question: str, answer: str, context: str, sources=None) ->
                          system_attribution_note(answer, sources),
                          topic_absence_note(question, answer, context),
                          _currency_note(answer, sources),
-                         _effective_note(answer, sources)) if n]
+                         _effective_note(answer, sources),
+                         _clarify_note(sources)) if n]
     return "\n\n".join(notes)
+
+
+def _clarify_note(sources) -> str:
+    """전결 업무를 특정 못 한 질문이면 후보 행과 함께 되묻는 노트(reg_aids, 결정적)."""
+    if not any(s.get("approval_scope_info") for s in sources or []):
+        return ""
+    try:
+        return _ra().clarify_note(sources)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _effective_note(answer: str, sources) -> str:
@@ -2081,6 +2094,7 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
 
     # 금액 판정 라우팅(specs/06 D3, RAG_AMOUNT_ROUTE): 금액+절차 질문에 amount_judge의 결정적
     # 판정을 근거 맨 앞 첨부 — 판정·근거(별표 원문행)는 룰 테이블 그대로, LLM은 서술만(환각 0).
+    amount_routed = False
     if AMOUNT_ROUTE and _AMOUNT_Q_RE.search(query):
         try:
             import amount_judge as _aj
@@ -2108,8 +2122,30 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
                           "분류": "", "snippet": lines[1], "amount_route": True}
                     srcs.insert(0, s2)
                     blocks.insert(0, "\n".join(lines))
+                    amount_routed = True
         except Exception as e:  # noqa: BLE001 — 라우팅 실패는 기본 회수로 우아하게 강등
             print(f"⚠ 금액 판정 라우팅 실패(무시): {e}")
+
+    # 전결 업무 확인(2026-10-23, reg_aids.approval_scope): 권한자를 묻고 금액이 있는데 위 금액 판정이 업무를
+    # 특정하지 못했으면 — 별표에서 질문 업무어와 맞는 행(업무명·금액구간·전결권자)을 결정적으로 보이고,
+    # 특정이 안 되면 되묻도록 지시한다. 실측: '계약 변경 승인 500만원'이 금액만 맞는 다른 업무로 단정됐다.
+    if APPROVAL_SCOPE and not amount_routed and _ra().AUTH_Q_RE.search(query):
+        try:
+            import amount_judge as _aj2
+            amt2 = _aj2.parse_amount(query)
+            if amt2 is not None:
+                scope = _ra().approval_scope(query)
+                blk = _ra().approval_scope_block(scope, amt2)
+                if blk:
+                    s2 = {"tag": "위임전결규정 별표 · 전결 업무 확인", "규정명": "위임전결규정", "조": "별표",
+                          "분류": "", "snippet": (blk.split("\n") + [""])[1][:240],
+                          "approval_scope": scope.get("status") or "none",
+                          "approval_scope_info": {"status": scope.get("status"), "terms": scope.get("terms"),
+                                                  "groups": scope.get("groups")}}
+                    srcs.insert(0, s2)
+                    blocks.insert(0, blk)
+        except Exception as e:  # noqa: BLE001
+            print(f"⚠ 전결 업무 확인 실패(무시): {e}")
 
     # 개정 영향 라우팅(specs/05 D3, RAG_IMPACT_ROUTE): "이 조 바뀌면 뭐가 영향?"류 질문에
     # impact_by_article(01l·결정적 그래프)을 근거 블록으로 첨부 — 목록은 인덱스 그대로(LLM 무관·환각 0),

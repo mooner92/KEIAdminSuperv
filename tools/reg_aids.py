@@ -232,6 +232,196 @@ def render_block(block: str):
     return head + sep + new, n
 
 
+# ── ③ 전결 업무 특정(2026-10-23) ──────────────────────────────────────────────
+# 실측(운영 검증 chat 재현): '계약 변경 승인 … 500만원'에 금액 판정이 '업무추진비집행'(금액만 맞는 다른 업무)으로
+# 단정했다. 별표에 '계약 변경 승인'이라는 업무 행은 없다 — 업무를 특정할 수 없으면 후보 행을 보이고 되물어야 한다.
+# 판정: 질문의 업무어(별표 업무 경로에 실제로 나오는 명사만, 직급·일반어 제외)를 **모두** 담은 업무 그룹이
+#   하나면 specific, 여럿이면 ambiguous, 없으면 unmatched. ⛔ 업무명·금액·권한자는 approval.json에서만 읽는다.
+APPROVAL_Q_RE = re.compile(r"전결|결재권|결재선|위임전결")
+# 권한자를 묻는 질문만(전결·결재가 페르소나 소음으로 섞인 '전결 문서 메뉴 경로' 류는 제외 — 은행 444문항 실측)
+AUTH_Q_RE = re.compile(r"전결권자|결재권자|전결\s*권한|전결권|"
+                       r"(누구|누가|어느\s*(직급|분|직위))[^?.\n]{0,14}(전결|결재)|(전결|결재)[^?.\n]{0,10}(누구|누가)")
+_STOP_TERMS = {"업무", "업무명", "금액", "구간", "금액구간", "전결", "전결권", "전결권자", "권자", "결재", "결재권",
+               "결재권자", "결재선", "해당", "경우", "항목", "인용", "확인", "현행", "필요", "질문", "별개", "규정",
+               "위임", "위임전결", "위임전결규정", "별표", "기준", "내용", "관련", "사항", "얼마", "누구", "무엇",
+               "이상", "이하", "초과", "미만", "만원", "원장님", "처리", "방법", "어디", "규모", "정도", "이번",
+               "다음", "상황", "여부", "범위", "수준", "금액대", "문의", "설명", "경우", "종류", "단계", "때", "건"}
+_ROLE_TERMS = {"원장", "부원장", "부서장", "센터장", "실장", "팀장", "실팀장", "과제", "책임자", "과제책임자",
+               "직원", "일반직원", "정규직", "비정규직", "연구직", "본인", "기안자"}
+_BAND_RE = re.compile(r"\d[\d,]*\s*만\s*원")
+
+
+def _approval_rules():
+    if "arules" not in _cache:
+        try:
+            idx_dir = os.environ.get("RAG_INDEX_DIR", str(HERE / "index"))
+            rules = json.loads(Path(idx_dir, "approval.json").read_text(encoding="utf-8"))["rules"]
+        except Exception:  # noqa: BLE001
+            rules = []
+        with _lock:
+            _cache.setdefault("arules", rules)
+    return _cache["arules"]
+
+
+def _nz(s: str) -> str:
+    return re.sub(r"[^가-힣A-Za-z0-9]", "", s or "")
+
+
+def _task_of(rule: dict):
+    """(그룹키=구분+업무 경로(금액구간 제외), 금액구간 또는 '')."""
+    parts = [p.strip() for p in (rule.get("업무") or "").split(">")]
+    band = parts[-1] if parts and _BAND_RE.search(parts[-1]) else ""
+    path = " > ".join(parts[:-1] if band else parts)
+    return f"{rule.get('구분', '')} > {path}".strip(" >"), band
+
+
+def _kiwi_tok():
+    if "kiwi" not in _cache:
+        try:
+            from kiwipiepy import Kiwi
+            _cache["kiwi"] = Kiwi()
+        except Exception:  # noqa: BLE001
+            _cache["kiwi"] = None
+    return _cache["kiwi"]
+
+
+def question_terms(q: str) -> list:
+    """질문에서 업무를 가리키는 명사(별표 업무 경로에 실제로 나오는 것만). 직급·일반어·금액 제외."""
+    vocab = _cache.get("avocab")
+    if vocab is None:
+        vocab = " ".join(_nz(f"{r.get('구분', '')} {r.get('업무', '')}") for r in _approval_rules())
+        _cache["avocab"] = vocab
+    cands = []
+    kw = _kiwi_tok()
+    if kw:
+        cur, end = "", -1
+        for t in kw.tokenize(q or ""):
+            if t.tag in ("NNG", "NNP"):
+                cands.append(t.form)
+                cur = cur + t.form if (cur and t.start == end) else t.form
+                end = t.start + t.len
+                if cur != t.form:
+                    cands.append(cur)
+            else:
+                cur, end = "", -1
+    else:   # 형태소 분석기 없으면 한글 어절에서 흔한 조사만 떼서 근사
+        for w in re.findall(r"[가-힣]{2,}", q or ""):
+            cands.append(re.sub(r"(으로|에서|에게|의|은|는|이|가|을|를|과|와|도|로|에)$", "", w))
+    keep = []
+    for t in dict.fromkeys(cands):
+        n = _nz(t)
+        if len(n) < 2 or n in _STOP_TERMS or n in _ROLE_TERMS or re.search(r"\d", n) or n not in vocab:
+            continue
+        keep.append(n)
+    return [t for t in keep if not any(t != o and t in o for o in keep)]   # 복합어에 담긴 단어는 뺀다
+
+
+def approval_scope(q: str) -> dict:
+    """{status: none|specific|ambiguous|unmatched, terms, groups:[{task, bands:[(band,대상,권자,협의)]}]}"""
+    terms = question_terms(q)
+    if not terms:
+        return {"status": "none", "terms": [], "groups": []}
+    groups: dict = {}
+    for r in _approval_rules():
+        key, band = _task_of(r)
+        groups.setdefault(key, []).append((band, r.get("대상", ""), r.get("전결권자", ""), r.get("협의", "")))
+    cover = {k: sum(1 for t in terms if t in _nz(k)) for k in groups}
+    exact = [k for k, c in cover.items() if c == len(terms)]
+    if len(exact) > 1:
+        # 형제 업무(예: '물품구입 및 매각 > 구입' / '> 매각')는 경로 대부분이 같다 — 마지막 단계(leaf)에
+        # 질문 업무어가 있는 쪽만 남긴다(amount_judge 형제 배제와 같은 원칙). 그래도 여럿이면 모호.
+        leafy = [k for k in exact if any(t in _nz(k.rsplit(">", 1)[-1]) for t in terms)]
+        if leafy:
+            exact = leafy
+    if len(exact) == 1:
+        status, pick = "specific", exact
+    elif exact:
+        status, pick = "ambiguous", sorted(exact, key=len)[:6]
+    else:
+        # 후보: 업무어를 많이 담을수록, 흔치 않은 업무어(여러 업무에 다 있는 말이 아닌 것)를 담을수록 앞
+        df = {t: sum(1 for k in groups if t in _nz(k)) or 1 for t in terms}
+        weight = {k: sum(1.0 / df[t] for t in terms if t in _nz(k)) for k in groups}
+        best = max(cover.values()) if cover else 0
+        status = "unmatched"
+        pick = sorted([k for k, c in cover.items() if c and c >= max(1, best - 1)],
+                      key=lambda k: (-cover[k], -weight[k], len(k)))[:6] if best else []
+    return {"status": status, "terms": terms,
+            "groups": [{"task": k, "bands": groups[k]} for k in pick]}
+
+
+def task_covers(task_path: str, terms) -> bool:
+    """금액 판정 업무가 질문의 업무어를 모두 담는가(아니면 금액만 맞는 다른 업무일 수 있다)."""
+    n = _nz(task_path)
+    return all(t in n for t in terms or [])
+
+
+def _band_text(bands) -> str:
+    out = []
+    for band, 대상, 권자, 협의 in bands:
+        who = f"{권자}" + (f"(협의: {협의})" if 협의 else "")
+        out.append(f"{band or '금액구간 없음'}{(' · 대상 ' + 대상) if 대상 else ''} → {who}")
+    return "; ".join(dict.fromkeys(out))
+
+
+CLARIFY_NOTE_TITLE = "ℹ️ **업무 확인 요청**"   # refusal_detect.NOTE_TITLES 등록 — 되묻기(전체 거절 아님)
+
+
+def clarify_note(sources) -> str:
+    """전결 업무 확인 블록(모호·불일치·업무 없음)이 근거에 있으면 결정적 되묻기 노트 — 후보 행은 approval.json 그대로.
+    실측: 블록·검증 지시가 있어도 9B가 되묻지 않고 '확인되지 않습니다'로 끝냈다(2026-10-23 재현 2/2)."""
+    for s in sources or []:
+        sc = s.get("approval_scope_info")
+        if not sc or sc.get("status") not in ("unmatched", "ambiguous", "none"):
+            continue
+        if sc.get("status") == "none":
+            return (f"{CLARIFY_NOTE_TITLE}: 질문에 업무가 없어 금액만으로는 위임전결규정 별표의 전결권자를 정할 수 없습니다. "
+                    "어느 업무(예: 물품 구입·업무추진비 집행 등)인지 알려 주시면 그 업무의 금액구간과 전결권자를 안내해 드릴게요.")
+        terms = "·".join(f"「{t}」" for t in sc.get("terms") or [])
+        lines = [f"{CLARIFY_NOTE_TITLE}: 질문하신 업무({terms})는 위임전결규정 별표에서 하나의 업무 행으로 특정되지 않습니다. "
+                 "아래 중 어느 업무인지 알려 주시면 그 행의 전결권자를 안내해 드릴게요(업무명 · 금액구간 → 전결권자)."]
+        lines += [f"- {g['task']} · {_band_text(g['bands'])}" for g in sc.get("groups") or []]
+        return "\n".join(lines)
+    return ""
+
+
+def approval_scope_block(scope: dict, amount=None) -> str:
+    """업무를 특정 못 하면(모호·불일치) 후보 행 + 되묻기 지시. 특정됐는데 금액구간이 없으면 그 사실. 그 밖엔 ''."""
+    st = scope.get("status")
+    terms = "·".join(f"「{t}」" for t in scope.get("terms") or [])
+    amt = f"{amount:,}원" if isinstance(amount, int) else ""
+    if st == "none" and amt:
+        banded = list(dict.fromkeys(_task_of(r)[0].rsplit(">", 1)[-1].strip()
+                                    for r in _approval_rules() if _task_of(r)[1]))[:6]
+        return "\n".join([f"[전결 업무 확인 필요 — 위임전결규정 별표 대조(결정적)]",
+                          f"· 질문에 업무가 없어 금액({amt})만으로는 전결권자를 정할 수 없다(금액구간은 업무마다 다르다).",
+                          "· 금액구간이 있는 업무 예: " + " · ".join(banded),
+                          "· 답변 방법: 어느 업무인지 사용자에게 되묻는 확인 질문을 할 것. 금액만 맞는 행으로 전결권자를 단정하지 말 것."])
+    if st in ("ambiguous", "unmatched") and scope.get("groups"):
+        head = ("이 업무어에 맞는 업무 행이 여러 개다" if st == "ambiguous"
+                else "별표에 이 업무어를 모두 담은 업무 행이 없다")
+        lines = [f"[전결 업무 확인 필요 — 위임전결규정 별표 대조(결정적)]",
+                 f"· 질문의 업무어 {terms}: {head} → 업무를 특정할 수 없다.",
+                 "· 비슷한 업무 행(업무명 · 금액구간 → 전결권자):"]
+        lines += [f"  - {g['task']} · {_band_text(g['bands'])}" for g in scope["groups"]]
+        if amt and not any(b[0] for g in scope["groups"] for b in g["bands"]):
+            lines.append(f"· 위 후보 행에는 금액구간이 없어 질문 금액({amt})으로 전결권자를 정할 수 없다.")
+        lines.append("· 답변 방법: 어느 업무인지 사용자에게 되묻는 확인 질문을 하고 위 후보를 보여 줄 것. "
+                     "업무가 다른 행을 금액만 맞춰 끌어와 전결권자를 단정하지 말 것"
+                     " (답의 일부만 미확인이면 그 항목만 '확인이 필요하다'고 밝힐 것).")
+        return "\n".join(lines)
+    if st == "specific" and amt:
+        g = scope["groups"][0]
+        if any(b[0] for b in g["bands"]):
+            return "\n".join([f"[전결 업무 대조 — 위임전결규정 별표(결정적)]",
+                              f"· 질문의 업무 행과 금액구간(업무명 · 금액구간 → 전결권자): {g['task']} · {_band_text(g['bands'])}",
+                              f"· 질문 금액({amt})이 들어가는 금액구간의 전결권자를 같은 줄에서 읽을 것."])
+        if not any(b[0] for b in g["bands"]):
+            return "\n".join([f"[전결 업무 대조 — 위임전결규정 별표(결정적)]",
+                              f"· 질문의 업무 행: {g['task']} · {_band_text(g['bands'])}",
+                              f"· 이 업무 행에는 금액구간 구분이 없다 — 질문 금액({amt})에 따른 별도 전결권자는 표에 없다."])
+    return ""
+
+
 # ── ② 부칙 시행일 ─────────────────────────────────────────────────────────────
 _BUCHIK_HEAD = re.compile(r"^부\s*칙\s*(<[^>]*>|〈[^〉]*〉)?$")
 _SECTION_END = re.compile(r"^\s*(\[별\s*표|\(별\s*표\)|\[별\s*지|<table|#)")

@@ -362,10 +362,16 @@ def strip_unsourced_links(answer: str, context: str) -> str:
     return _BARE_URL.sub(lambda m: m.group(0) if m.group(0) in context else "", ans)
 
 
+_ROUTE_KEYS = ("amount_route", "approval_scope", "effective_route", "impact_route", "value_store", "defterm_route")
+
+
 def _dedup(srcs: list) -> list:
     out, idx = [], {}
     for s in srcs:
-        k = (s.get("규정명"), s.get("조"))
+        # 결정적 라우팅 근거(금액 판정·전결 업무 확인 등)는 같은 (규정명, 조)의 원문 근거와 따로 둔다 —
+        # 합치면 패널에 라우팅 요약만 남아 원문 행이 사라졌다(2026-10-23 운영 검증: 엉뚱한 금액 판정만 표시).
+        route = next((r for r in _ROUTE_KEYS if s.get(r)), "")
+        k = (s.get("규정명"), s.get("조"), route)
         if k in idx:
             # 같은 근거의 다른 사본(예: 금액 판정 블록 ↔ data05 별표)이 가진 유형·현행 확인 표지는 합친다 —
             # 앞 사본만 남기면 '현행 여부 확인' 노트가 빠졌다(2026-10-22 배포 후 점검 실측).

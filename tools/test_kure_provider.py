@@ -264,6 +264,12 @@ def test_currency_note_only_when_cited():
     assert rag_core._currency_note("아무 답", [{"규정명": "여비규정", "조": "제16조"}]) == "", "legacy 불변"
 
 
+def test_currency_note_corrects_current_claim():
+    srcs = [{"규정명": "위임전결규정", "kure_warnings": ["NEED_MANUAL_CHECK"]}]
+    assert "확정된 사실이 아닙니다" in kp.currency_note("위임전결규정은 개정되어 현행이므로 …", srcs)
+    assert "확정된 사실이 아닙니다" not in kp.currency_note("위임전결규정 별표에 따르면 …", srcs)
+
+
 def test_currency_note_is_registered_tail_note():
     assert kp.CURRENCY_NOTE_TITLE in refusal_detect.NOTE_TITLES
     ans = ("**출장 복명서는 11일 이내에 제출합니다.**\n\n최종 판단은 원문을 확인하세요.\n\n"
@@ -324,9 +330,10 @@ def test_agent_dedup_keeps_currency_warnings():
     route = {"규정명": "위임전결규정", "조": "별표", "amount_route": True}
     hit = {"규정명": "위임전결규정", "조": "별표", "kure_doc_type": "규정",
            "kure_warnings": ["CURRENCY_UNCONFIRMED", "NEED_MANUAL_CHECK"]}
-    out = agent_core._dedup([route, hit])
-    assert len(out) == 1 and out[0].get("amount_route"), out
-    assert "NEED_MANUAL_CHECK" in out[0]["kure_warnings"], "중복 제거가 현행 확인 표지를 지우면 안 된다"
+    out = agent_core._dedup([route, hit, dict(hit)])
+    # 라우팅 근거(금액 판정)와 원문 근거는 따로 남는다(2026-10-23) — 표지는 원문 근거 쪽에 그대로 있다
+    assert len(out) == 2 and out[0].get("amount_route") and not out[1].get("amount_route"), out
+    assert any("NEED_MANUAL_CHECK" in (s.get("kure_warnings") or []) for s in out), "중복 제거가 현행 확인 표지를 지우면 안 된다"
     assert kp.currency_note("**부서장입니다.** [위임전결규정 별표]", out), "노트가 붙어야 한다"
 
 

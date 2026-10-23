@@ -2066,6 +2066,9 @@ def _msg(m: Message, fb: Optional[dict] = None) -> dict:
         "created_at": m.created_at,
         "feedback": f["rating"] if f else None,
         "feedback_reason": (f.get("reason") if f else "") or "",
+        # 전체 거절 여부(refusal_detect.is_full_refusal — 결론 줄 기준). 일부 항목 '확인되지 않습니다'는 거절이 아니다.
+        # 화면이 본문 전체 정규식 대신 이 값을 쓰게 한다(2026-10-23 운영 검증: 부분 미확인이 '답을 드리지 않았다'로 표시).
+        "refused": bool(m.role == "assistant" and _is_full_refusal(m.content or "")),
     }
 
 
@@ -2841,6 +2844,7 @@ def reject_user(uid: int, admin: User = Depends(current_admin)):
 # 거부(가드레일 발동) 답변 감지 — 단일 정본 refusal_detect(specs/01 P0, T9):
 # 결론부 스코프 + 부정형 한정("규정에서 확인된" 긍정문·꼬리 부가안내를 거부로 오집계하던 결함 수정).
 from refusal_detect import is_refusal as _is_refusal  # noqa: E402
+from refusal_detect import is_full_refusal as _is_full_refusal  # noqa: E402
 # k-익명성: 질문 텍스트는 서로 다른 사용자 K명 이상이 물었을 때만 노출(개인 채팅 보호).
 # 서버사이드 RAG라 진짜 E2E 암호화는 불가(LLM이 평문을 읽어야 함) → 관리자에겐 '집계'만 보인다.
 K_ANON = max(2, int(os.environ.get("STATS_MIN_USERS", "3")))

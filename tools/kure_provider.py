@@ -453,5 +453,12 @@ def currency_note(answer: str, sources) -> str:
     if not flagged:
         return ""
     items = "; ".join(f"「{n}」({', '.join(v)})" for n, v in flagged.items())
-    return (f"{CURRENCY_NOTE_TITLE}: {items} — 규정 검색 목록(data05)에서 현행 근거로 확정되지 않은 문서로 "
+    note = (f"{CURRENCY_NOTE_TITLE}: {items} — 규정 검색 목록(data05)에서 현행 근거로 확정되지 않은 문서로 "
             "분류돼 있습니다. 원본 규정집으로 현행 여부를 확인하세요.")
+    # 답변 본문이 그 문서를 '현행'이라고 단정했으면 바로잡는다(2026-10-23 재현: '개정되어 현행이므로')
+    if _CURRENT_CLAIM_RE.search(answer or ""):
+        note += " 답변 본문의 '현행' 표현은 확정된 사실이 아닙니다."
+    return note
+
+
+_CURRENT_CLAIM_RE = re.compile(r"현행\s*(이므로|입니다|이다|이며|으로\s*확인|규정입니다|규정이므로|기준입니다)")

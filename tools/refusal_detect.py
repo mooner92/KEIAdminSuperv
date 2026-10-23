@@ -43,6 +43,7 @@ NOTE_TITLES = ("⚠️ **수치 확인 필요**",      # rag_core.numeric_guard_
                "ℹ️ 위 개수", "ℹ️ 질문하신 명칭", "⚠️ **근거 밖 주제**",                 # rag_core._ENUM_NOTE
                "⚠️ **현행 여부 확인**",       # kure_provider.currency_note(kurev2 출처 표지)
                "⚠️ **시행일 확인**",         # reg_aids.effective_note(옛 부칙 시행일·개정일 답변)
+               "ℹ️ **업무 확인 요청**",       # reg_aids.clarify_note(전결 업무 되묻기)
                "최종 판단은")                # rag_core.DISCLAIMER(면책)
 def _strip_trailing_notes(t: str) -> str:
     """꼬리의 시스템 노트·면책 문단 제거 — 거부 판정은 모델 본문만 봐야 한다."""
@@ -66,6 +67,21 @@ def _head(text: str, head_chars: int = HEAD_CHARS) -> str:
 def is_refusal(text: str, head_chars: int = HEAD_CHARS) -> bool:
     """결론부 기준 거부 판정. 꼬리 부가 안내('~는 명시되지 않아 원문 확인')는 거부로 안 침."""
     return bool(REFUSAL_RE.search(_head(text, head_chars)))
+
+
+def is_full_refusal(text: str) -> bool:
+    """**답변 전체 거절**인가 — 결론 줄(첫 실질 문단의 첫 줄)만 본다. 화면의 '답을 드리지 않았어요' 표시용.
+
+    is_refusal은 첫 문단이 짧으면 200자까지 늘려 보므로 '**X는 Y 전결입니다.**' 다음 줄의
+    '· 500만원 구간은 확인되지 않습니다'(부분 항목 미확인)까지 거절로 셌다(2026-10-23 운영 검증 재현).
+    채점·통계는 is_refusal(정본)을 그대로 쓰고, 이 함수는 같은 REFUSAL_RE로 범위만 좁힌다."""
+    if "ℹ️ **업무 확인 요청**" in (text or ""):   # 되묻기 답(업무 확인 요청 노트)은 전체 거절이 아니다
+        return False
+    for para in _strip_trailing_notes((text or "").strip()).split("\n\n"):
+        line = para.strip().split("\n", 1)[0]
+        if len(re.sub(r"[^가-힣]", "", line)) >= 4:   # 제목·기호뿐인 줄은 건너뛴다
+            return bool(REFUSAL_RE.search(line[:HEAD_CHARS]))
+    return False
 
 
 def is_refusal_anywhere(text: str) -> bool:
