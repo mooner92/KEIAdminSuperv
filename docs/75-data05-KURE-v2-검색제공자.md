@@ -318,9 +318,19 @@ git -C /home/mhchoi/kei-dev-0703 reset --hard 15169fe   # (선택) 웹 소스까
 - 답변 확인 3문항(`eval/records_check.py`, 격리 하네스 — 도구 순서·결정적 점검만 출력, 본문 비출력): 사례형 `search_records`×1 — 규정 인용+기록물 인용 ✓ · 규정형 도구 없음 — 규정 인용, 결론 줄에 기록물 없음 ✓ · 없음형 `search_regs`→`search_records` — 결론 '찾지 못함' 계열 ✓.
 - 점검은 결정적 대조이며 사람 검수가 아니다. 답변 정확성이 보장된 것은 아니다.
 
+### 15-5. 운영 배포 기록(2026-11-13)
+| 항목 | 내용 |
+|---|---|
+| 반영 | 운영 main 878ac89 → e4cb4f4 fast-forward(이 기능 커밋만) · 운영 설정 `KURE_RECORDS_ENABLED=1` |
+| 재시작 | `kei-rag-api`만 11:36:45. kei-guide·3100·기타 PM2·nginx 무접촉(가동 시각 불변) |
+| 배포 후 | `/health` ok(kurev2·오류 0) · `records` enabled·ok · data05 점검 9/9(규정 200·`records/search` 200·`records/doc` 200·`/v1/metrics` 403) · 3101 랜딩 200·콘텐츠 302·비로그인 채팅 401 · 루프백 3문항 통과(사례형 `search_records`→`read_record`, 규정형 `read_article`→`list_articles`, 없음형 `search_records`) · `x_records` 없는 요청은 기록물 도구 미사용 · 새 로그는 `[records] <도구> status ms`뿐 |
+| 미확인 | 로그인 후 채팅 화면(진행 표시·근거 패널의 기록물 카드) |
+| 백업 | `~/horong-records-deploy-20261113/`(700): 배포 전 HEAD·운영 설정·PM2 상태(600) · 로컬 태그 `backup/pre-records-20261113`(878ac89) |
+| 되돌리기 | ① 기록물만 끄기: 운영 설정 `KURE_RECORDS_ENABLED`를 `"0"`으로 → `pm2 restart /home/mhchoi/kei-dev-0703/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`) ② 코드까지: `git -C /home/mhchoi/kei-dev-0703 reset --hard 878ac89` 후 같은 재시작 |
+
 ## 진행 기록
 - 2026-10-22: r02 실접속 8/8(§2-1) → 어댑터·회귀 21종 → 실데이터 도구 확인 → 대표 20문항 순차 비교(운영 무접촉) — 브랜치 `feat/kurev2-provider`(로컬).
 - 2026-10-22(2차): 운영 전 보강(§11) → 회귀(도구 20벌·장애 10종·보조 10종) → 알려진 오류 6문항·나머지 14문항 재시험 → 운영 전환(§12).
 - 2026-10-23: 운영 로그인 검증 결함(전결 업무 오단정·근거 합침·부분 미확인의 거절 표시) 격리 재현·단계별 추적(§13) → 수정·회귀 → 최소 변경 배포(kei-rag-api만 재시작).
 - 2026-10-23(2차): 화면 반영(§14) — 거절 배너 서버 판정·진행 단계 문구 정리, 별도 위치 빌드·차이 비교·교체·kei-guide만 재시작.
-- 2026-11-13: 기록물 검색 연결(§15) — 사내 전용·모델 위치 확인 → 허용 목록 2경로·에이전트 도구 2종·켜기/끄기·실패 처리·비저장 → 단위·실호출·답변 확인.
+- 2026-11-13: 기록물 검색 연결(§15) — 사내 전용·모델 위치 확인 → 허용 목록 2경로·에이전트 도구 2종·켜기/끄기·실패 처리·비저장 → 단위·실호출·답변 확인 → 운영 반영(11:36, kei-rag-api만 재시작).
