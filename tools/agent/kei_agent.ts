@@ -5,7 +5,7 @@
  * 왜: 단발 RAG(검색 1회 → 생성 1회)는 첫 검색이 빗나가면 복구할 길이 없다. 에이전트는
  *     검색어를 바꿔 다시 찾고, 조문 전문·목차를 직접 열어 확인한 뒤 답한다.
  *
- * 경계(⛔): 도구는 RAG API의 **읽기 전용** 엔드포인트 3개뿐이다(검색·조문 열람·목차).
+ * 경계(⛔): 도구는 RAG API의 **읽기 전용** 엔드포인트뿐이다(검색·조문 열람·목차 + input.records일 때 기록물 검색·열람).
  *   omp 기본 도구(bash·read·edit·web 등)·MCP·LSP·스킬·확장 탐색은 전부 끈다 — 이 에이전트는
  *   파일시스템도 인터넷도 만지지 않는다. 모델은 사내 Ollama(127.0.0.1)뿐.
  *
@@ -31,9 +31,15 @@ const input = JSON.parse(await Bun.stdin.text());
 const t0 = Date.now();
 const PROVIDER = "kei-local";
 const evidence: Evidence[] = [];
-const toolCalls: { tool: string; args: Record<string, unknown>; ms: number; chars: number }[] = [];
+const toolCalls: { tool: string; args: Record<string, unknown>; ms: number; chars: number; failed?: boolean }[] = [];
 const seen = new Set<string>();
 const maxCalls: number = input.maxToolCalls ?? 4;
+// 기록물 도구(2026-11-13, docs/75 §15) — 서버가 켰을 때만. 규정 도구 한도와 따로 센다(검색·열람 각 2회).
+const RECORD_TOOLS = new Set(["search_records", "read_record"]);
+const recordCaps: Record<string, number> = {
+	search_records: input.maxRecordSearch ?? 2,
+	read_record: input.maxRecordRead ?? 2,
+};
 
 // 격리된 omp 홈 — 사용자 ~/.omp 설정·자격증명·세션과 섞이지 않게(PI_CODING_AGENT_DIR와 같은 값).
 const agentDir: string = input.agentDir;
@@ -77,7 +83,7 @@ async function callApi(path: string, body: Record<string, unknown>) {
 		body: JSON.stringify(body),
 	});
 	if (!r.ok) throw new Error(`${path} HTTP ${r.status}`);
-	return (await r.json()) as { text: string; sources?: Src[] };
+	return (await r.json()) as { text: string; sources?: Src[]; failed?: boolean };
 }
 
 const SEP = "\n\n---\n\n"; // rag_core 근거 블록 구분자
@@ -107,33 +113,42 @@ function makeTool(
 		async execute(_id: string, params: Record<string, string>) {
 			const args = mapArgs(params);
 			const key = `${name}:${JSON.stringify(args)}`;
-			if (toolCalls.length >= maxCalls) {
+			const isRec = RECORD_TOOLS.has(name);
+			const used = toolCalls.filter(c => (isRec ? c.tool === name : !RECORD_TOOLS.has(c.tool))).length;
+			const cap = isRec ? recordCaps[name] : maxCalls;
+			if (used >= cap) {
 				return textResult(
-					`도구 호출 한도(${maxCalls}회)에 도달했습니다. 더 찾지 말고 지금까지 받은 [근거]만으로 최종 답변을 작성하세요.`,
+					`${isRec ? "기록물 " : ""}도구 호출 한도(${cap}회)에 도달했습니다. 더 찾지 말고 지금까지 받은 [근거]만으로 최종 답변을 작성하세요.`,
 				);
 			}
 			if (seen.has(key)) {
 				return textResult("이미 같은 인자로 호출했습니다. 다른 검색어를 쓰거나, 지금까지의 [근거]로 답하세요.");
 			}
 			seen.add(key);
-			progress("tool", { tool: name, args });
+			// 기록물 질의·문서ID는 진행 이벤트·호출 이력에 싣지 않는다(이름·소요·성공 여부만)
+			const shown = isRec ? {} : args;
+			progress("tool", isRec ? { tool: name } : { tool: name, args });
 			const t = Date.now();
 			try {
 				const res = await callApi(path, args);
+				if (res.failed) {
+					toolCalls.push({ tool: name, args: shown, ms: Date.now() - t, chars: 0, failed: true });
+					return textResult(res.text);
+				}
 				// 이미 [근거]에 있는 블록은 다시 싣지 않는다 — 실측: 검색마다 시드와 같은 조문이 되돌아와
 				// 문맥이 부풀고(Vulkan prefill이 병목) 2턴 시나리오 1문항이 450초 걸렸다.
 				const fresh = res.text.split(SEP).filter(b => !seenHeads.has(head(b)));
 				fresh.forEach(b => seenHeads.add(head(b)));
 				const text = fresh.join(SEP).trim();
 				const srcs = (res.sources ?? []).filter(s => fresh.some(b => head(b).includes(String(s.tag ?? "\u0000"))));
-				toolCalls.push({ tool: name, args, ms: Date.now() - t, chars: text.length });
+				toolCalls.push({ tool: name, args: shown, ms: Date.now() - t, chars: text.length });
 				if (!text) {
 					return textResult("새 근거 없음 — 이미 [근거]에 있는 조문만 나왔습니다. 다른 문서 용어로 찾거나, 지금 [근거]로 답하세요.");
 				}
-				evidence.push({ tool: name, args, context: text, sources: srcs });
+				evidence.push({ tool: name, args: shown, context: text, sources: srcs });
 				return textResult(text);
 			} catch (e) {
-				toolCalls.push({ tool: name, args, ms: Date.now() - t, chars: 0 });
+				toolCalls.push({ tool: name, args: shown, ms: Date.now() - t, chars: 0, ...(isRec ? { failed: true } : {}) });
 				return textResult(`도구 오류: ${(e as Error).message}`);
 			}
 		},
@@ -182,7 +197,56 @@ const tools = [
 		"/v1/agent/toc",
 		p => ({ regulation: String(p.regulation ?? "").trim() }),
 	),
+	...(input.records
+		? [
+				makeTool(
+					"search_records",
+					"기록물 검색",
+					"KEI가 실제로 생산·접수한 **기록물**(문서 기록 약 46.7만 건)을 검색한다. 과거 처리 사례·선례·관련 공문·" +
+						"문서번호·담당 부서를 찾을 때만 쓴다(규정·기준은 search_regs). 결과는 '과거 처리 사례(규정 아님)'이며 " +
+						"문서마다 제목·문서일자·부서·문서ID가 붙는다. 한 답변에 2회까지.",
+					{
+						type: "object",
+						properties: {
+							query: { type: "string", description: "검색어(질문·키워드·문서번호)" },
+							exact: { type: "boolean", description: "문서번호·과제번호 정확 일치 검색이면 true" },
+							date_from: { type: "string", description: "문서일자 시작 YYYYMMDD(선택)" },
+							date_to: { type: "string", description: "문서일자 끝 YYYYMMDD(선택)" },
+							gubun: { type: "string", description: "생산 또는 접수(선택)" },
+							dept: { type: "string", description: "부서명 일부(선택)" },
+						},
+						required: ["query"],
+					},
+					"/v1/agent/records",
+					p => {
+						const o: Record<string, unknown> = { query: String(p.query ?? "").trim() };
+						if (String(p.exact) === "true") o.exact = true;
+						for (const k of ["date_from", "date_to", "gubun", "dept"]) if (p[k]) o[k] = String(p[k]).trim();
+						return o;
+					},
+				),
+				makeTool(
+					"read_record",
+					"기록물 열람",
+					"search_records 결과의 문서ID로 기록물 원문(본문·첨부 파일명)을 읽는다. '본문 없음(제목만)' 기록물은 " +
+						"제목만으로 내용을 짐작하지 않는다. 한 답변에 2회까지.",
+					{
+						type: "object",
+						properties: { doc_id: { type: "string", description: "search_records 결과의 문서ID 그대로" } },
+						required: ["doc_id"],
+					},
+					"/v1/agent/record",
+					p => ({ doc_id: String(p.doc_id ?? "").trim() }),
+				),
+			]
+		: []),
 ];
+
+// 시험용: 도구 목록만 내고 끝낸다(모델 호출 없음) — 켜기/끄기 회귀(test_kure_records.py)
+if (input.dryTools) {
+	process.stdout.write(`${JSON.stringify({ type: "tools", names: tools.map(t => t.name) })}\n`);
+	process.exit(0);
+}
 
 function emit(obj: Record<string, unknown>) {
 	process.stdout.write(`\n${JSON.stringify(obj)}\n`);
@@ -261,7 +325,7 @@ try {
 		checkNote = lastText();
 		// 실측(2026-10-06): 점검에서 '없음'을 표시하고 "도구 사용 계획: search_regs(…)"라고 **글로만** 쓴 채
 		// 실제 호출 없이 턴을 끝냈다 → 최종 답이 '확인되지 않습니다'. 그런 경우에만 1회 재촉한다.
-		if (toolCalls.length === before && /없음|search_regs|read_article|list_articles/.test(checkNote)) {
+		if (toolCalls.length === before && /없음|search_regs|read_article|list_articles|search_records|read_record/.test(checkNote)) {
 			nudged = true;
 			await session.prompt(
 				input.nudgePrompt ??
@@ -269,7 +333,9 @@ try {
 			);
 		}
 		progress("answer");
-		await session.prompt(input.finalPrompt);
+		// 기록물을 실제로 읽었을 때만 기록물 사용 규칙을 다시 짚는다(규정만 쓴 답변의 프롬프트는 그대로)
+		const usedRecords = evidence.some(e => RECORD_TOOLS.has(e.tool));
+		await session.prompt(usedRecords && input.recordsFinal ? `${input.finalPrompt}\n${input.recordsFinal}` : input.finalPrompt);
 	} else {
 		progress("answer");
 		await session.prompt(`${prefix}[질문]\n${input.question}${seedPart}`);
@@ -296,7 +362,8 @@ try {
 				"다른 대상의 규정이라면 끌어오지 말라."
 			: "";
 		progress("verify");
-		await session.prompt(`${input.verifyPrompt}${hint}`);
+		const recV = evidence.some(e => RECORD_TOOLS.has(e.tool)) && input.recordsVerify ? input.recordsVerify : "";
+		await session.prompt(`${input.verifyPrompt}${recV}${hint}`);
 		const revised = lastText();
 		// 9B가 검증 '과정'을 쓰거나 비정상적으로 짧게 끝내면 초안을 유지한다(빈 답·메타 서술 방지).
 		if (revised && revised.length >= draft.length * 0.3 && !/^(검증|수정|대조|초안)/.test(revised)) {

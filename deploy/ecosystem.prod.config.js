@@ -66,6 +66,9 @@ module.exports = {
         KURE_BASE: "https://192.168.1.105:8771",
         KURE_CA_FILE: "/home/mhchoi/.config/horong-kure/kure-ca.crt",
         KURE_API_KEY_FILE: "/home/mhchoi/.config/horong-kure/kure_horong.key",
+        // 기록물 검색 도구(docs/75 §15, 2026-11-13 사용자 결정 — 원내 전용). 채팅 에이전트가 과거 처리 사례를 찾을 때.
+        // 끄기 = "0"으로 바꾸고 kei-rag-api만 재시작(도구 목록에서 빠지고 규정만 사용).
+        KURE_RECORDS_ENABLED: "1",
         // 운영자 알림(docs/66) — 토큰은 local.js. 미설정 = 발송 안 함(fail-safe)
         SLACK_BOT_TOKEN: "",
         SLACK_CHANNEL: "#horong",

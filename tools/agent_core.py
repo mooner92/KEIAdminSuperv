@@ -111,9 +111,47 @@ VERIFY_PROMPT = (
 )
 
 
-def system_prompt() -> str:
+# ── 기록물 도구(2026-11-13, docs/75 §15) — KURE_RECORDS_ENABLED=1일 때만 도구 목록·규칙에 들어간다 ──
+RECORD_TOOLS = ("search_records", "read_record")
+RECORDS_TOOLS_TEXT = (
+    "· search_records(query, exact?, date_from?, date_to?, gubun?, dept?) — **기록물** 검색."
+    " 기록물은 KEI가 실제로 생산·접수한 문서 기록(약 46.7만 건)이다. 과거 처리 사례·선례·관련 공문·문서번호·담당 부서를"
+    " 찾을 때만 쓴다(규정·기준을 찾을 때는 search_regs). 문서번호·과제번호는 exact=true, 날짜는 YYYYMMDD,"
+    " gubun은 생산|접수. 한 답변에 2회까지.\n"
+    "· read_record(doc_id) — 기록물 원문 열람(search_records 결과의 문서ID를 그대로). 한 답변에 2회까지.\n"
+)
+RECORDS_RULES = (
+    "[기록물 사용 규칙] ① '해야 한다·할 수 있다'와 기한·금액·자격 같은 의무·기준은 **규정 [근거]로만** 단정한다."
+    " 기록물은 '과거에 이렇게 처리한 사례가 있다'로만 쓴다. ② 규정과 기록물 내용이 다르면 규정을 따르고, 차이가 있다고 알린다."
+    " ③ 기록물을 인용할 때는 제목·문서일자·부서를 함께 쓴다 — 형식: 「제목」(문서일자, 부서) 사례."
+    " ④ '본문 없음(제목만)' 기록물은 제목만으로 내용을 짐작하지 않는다."
+    " ⑤ '미검증 해설'은 AI가 만든 검증되지 않은 해설이다 — 쓰면 '미검증 해설'이라고 표시한다."
+    " ⑥ 기록물을 찾지 못했거나 검색이 실패하면 그렇다고 짧게 말하고 규정 [근거]로만 답한다."
+)
+RECORDS_VERIFY = (
+    "\n⑤ 기록물: 의무·기준·기한·금액을 기록물로 단정했다면 규정 [근거]로 바꾸거나 '과거 처리 사례'로 고쳐 쓴다."
+    " 기록물 인용에는 제목·문서일자·부서가 함께 있어야 한다."
+)
+RECORDS_FAIL_NOTE = "ℹ️ **기록물 검색 실패**: 기록물을 불러오지 못해 이번 답변은 규정 근거만으로 작성했습니다."
+
+
+def records_on(requested: bool | None = None) -> bool:
+    """이번 답변에서 기록물 도구를 쓰는가 — 서버 설정(KURE_RECORDS_ENABLED)이 켜져 있어야 하고,
+    호출자가 False를 주면 끈다(OpenAI 호환 /v1/chat/completions는 요청이 켤 때만 — 평가 파일에 기록물이 남지 않게)."""
+    try:
+        import kure_records
+        on = kure_records.ENABLED
+    except Exception:  # noqa: BLE001
+        on = False
+    return on and requested is not False
+
+
+def system_prompt(records: bool = False) -> str:
     """에이전트 system = 도구 절차(추가) + 서비스 SYSTEM(불변). 강화만, 약화 없음."""
-    return PREAMBLE + rag_core.SYSTEM
+    if not records:
+        return PREAMBLE + rag_core.SYSTEM
+    pre = PREAMBLE.replace(f"도구는 최대 {MAX_TOOLS}회.", RECORDS_TOOLS_TEXT + f"규정 도구는 최대 {MAX_TOOLS}회.")
+    return pre + RECORDS_RULES + "\n\n" + rag_core.SYSTEM
 
 
 # ── 도구 백엔드 ──────────────────────────────────────────────────────────────
@@ -291,6 +329,18 @@ def tool_toc(regulation: str) -> dict:
     return {"text": text, "sources": []}
 
 
+def tool_records(query: str, exact: bool = False, date_from: str | None = None, date_to: str | None = None,
+                 gubun: str | None = None, dept: str | None = None) -> dict:
+    """기록물 검색 — 실패해도 {failed: True}로 돌려줄 뿐 예외를 내지 않는다(답변은 규정만으로 계속)."""
+    import kure_records
+    return kure_records.search(query, exact=exact, date_from=date_from, date_to=date_to, gubun=gubun, dept=dept)
+
+
+def tool_record(doc_id: str) -> dict:
+    import kure_records
+    return kure_records.read(doc_id)
+
+
 def tool_absent(question: str, context: str) -> dict:
     """질문 핵심 명사 중 근거 텍스트에 한 번도 안 나오는 말(형태소 분석, LLM 0회) — 검증 턴 힌트.
 
@@ -466,6 +516,11 @@ def progress_label(ev: dict) -> dict:
         label = f"{cut(a.get('regulation', ''), 20)} {cut(a.get('article', ''), 12)} 원문을 읽는 중…"
     elif st == "tool" and ev.get("tool") == "list_articles":
         label = f"{cut(a.get('regulation', ''), 20)} 목차를 살펴보는 중…"
+    elif st == "tool" and ev.get("tool") == "search_records":
+        # 검색어는 싣지 않는다. 단계 'records' — 화면(progressText)이 아는 단계가 아니면 일반 문구로 보인다.
+        return {"stage": "records", "label": "관련 기록물을 찾는 중…"}
+    elif st == "tool" and ev.get("tool") == "read_record":
+        label = "기록물 원문을 읽는 중…"
     elif st == "answer":
         label = "답변을 작성하는 중…"
     elif st == "verify":
@@ -476,12 +531,13 @@ def progress_label(ev: dict) -> dict:
 
 
 def run_agent(question: str, history=None, port: int = 9000, on_progress=None,
-              seed: tuple | None = None) -> dict | None:
+              seed: tuple | None = None, records: bool | None = None) -> dict | None:
     """에이전트로 답변. 성공 시 {answer, context, srcs, trace}, 실패 시 None(호출자가 강등).
 
     on_progress(ev): 진행 이벤트 콜백 — {stage: seed|check|tool|answer|verify, tool?, args?, n?, ms}.
     채팅 화면의 '검색 중…·열람 중…' 표시용(docs/74 §7). 평가 경로는 쓰지 않는다.
-    seed: (context, sources) — 호출자가 이미 1차 검색을 했으면 넘긴다."""
+    seed: (context, sources) — 호출자가 이미 1차 검색을 했으면 넘긴다.
+    records: 기록물 도구 사용 — None이면 서버 설정(KURE_RECORDS_ENABLED), False면 끈다."""
     bun = _bun()
     if not bun:
         print("[agent] ⚠ bun 미발견 — 단발 경로로 강등")
@@ -495,12 +551,15 @@ def run_agent(question: str, history=None, port: int = 9000, on_progress=None,
     else:
         q_search = rag_core.condense_query(question, hist)
         context0, srcs0 = rag_core.retrieve(q_search)
+    rec_on = records_on(records)
     payload = {
         "seed": {"context": context0, "sources": srcs0, "hint": citation_hint(context0, srcs0)},
         "temperature": 0.1,
         "checkPrompt": CHECK_PROMPT, "finalPrompt": FINAL_PROMPT,
         **({"verifyPrompt": VERIFY_PROMPT} if VERIFY else {}),
-        "question": question, "history": hist, "system": system_prompt(),
+        "question": question, "history": hist, "system": system_prompt(rec_on),
+        "records": rec_on, "recordsFinal": RECORDS_RULES, "recordsVerify": RECORDS_VERIFY,
+        "maxRecordSearch": 2, "maxRecordRead": 2,
         "api": API_BASE.format(port=port), "token": TOKEN,
         "model": {"baseUrl": LLM_BASE, "id": LLM, "contextWindow": CTX, "maxTokens": 2048},
         "maxToolCalls": MAX_TOOLS, "agentDir": str(OMP_HOME),
@@ -508,7 +567,10 @@ def run_agent(question: str, history=None, port: int = 9000, on_progress=None,
     out = _spawn(bun, payload, on_progress)
     if out is None:
         return None
-    trace = {"tool_calls": out.get("toolCalls", []), "ms": out.get("ms"), "llm": LLM}
+    # 기록물 도구 호출은 이름·소요·성공 여부만 남긴다(질의·doc_id 비보존 — 평가 파일에도 남지 않게)
+    tcs = [({"tool": t.get("tool"), "ms": t.get("ms"), "chars": t.get("chars"), "failed": bool(t.get("failed"))}
+            if t.get("tool") in RECORD_TOOLS else t) for t in out.get("toolCalls", [])]
+    trace = {"tool_calls": tcs, "ms": out.get("ms"), "llm": LLM, "records": rec_on}
     if out.get("error"):
         print(f"[agent] ⚠ {out['error'][:300]}")
         return None
@@ -531,4 +593,7 @@ def run_agent(question: str, history=None, port: int = 9000, on_progress=None,
     note = rag_core.post_answer_notes(question, ans, context, srcs)   # 수치·귀속·주제 게이트(근거=실제 읽은 것)
     if note:
         ans = ans.rstrip() + "\n\n" + note
+    # 기록물 호출이 실패했으면 결정적으로 알린다(답변은 규정만으로 이미 완성 — 멈추지 않는다)
+    if any(t.get("failed") for t in tcs if t.get("tool") in RECORD_TOOLS) and RECORDS_FAIL_NOTE not in ans:
+        ans = ans.rstrip() + "\n\n" + RECORDS_FAIL_NOTE
     return {"answer": ans, "context": context, "srcs": srcs, "trace": trace}

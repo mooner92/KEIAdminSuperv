@@ -320,7 +320,12 @@ def tool_server(agent_core):
     routes = {"/v1/agent/search": lambda b: agent_core.tool_search(b.get("query") or ""),
               "/v1/agent/article": lambda b: agent_core.tool_article(b.get("regulation") or "", b.get("article") or ""),
               "/v1/agent/toc": lambda b: agent_core.tool_toc(b.get("regulation") or ""),
-              "/v1/agent/absent": lambda b: agent_core.tool_absent(b.get("question") or "", b.get("context") or "")}
+              "/v1/agent/absent": lambda b: agent_core.tool_absent(b.get("question") or "", b.get("context") or ""),
+              # 기록물(docs/75 §15) — 운영 04_rag_api와 같은 인자
+              "/v1/agent/records": lambda b: agent_core.tool_records(
+                  b.get("query") or "", exact=bool(b.get("exact")), date_from=b.get("date_from"),
+                  date_to=b.get("date_to"), gubun=b.get("gubun"), dept=b.get("dept")),
+              "/v1/agent/record": lambda b: agent_core.tool_record(b.get("doc_id") or "")}
     calls = []
 
     class H(BaseHTTPRequestHandler):

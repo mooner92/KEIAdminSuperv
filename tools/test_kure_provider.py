@@ -278,15 +278,18 @@ def test_currency_note_is_registered_tail_note():
 
 
 # ── 클라이언트 안전장치 ──
-def test_client_rejects_non_regs_paths():
+def test_client_rejects_non_allowed_paths():
+    """허용 목록 밖(지표·버전·기록물의 다른 경로·메서드 불일치)은 요청 전에 막힌다. 기록물은 2026-11-13부터
+    POST /v1/records/search · GET /v1/records/doc 두 개만 허용(docs/75 §15 — 세부는 test_kure_records.py)."""
     c = kure_client.KureClient(key_file="/nonexistent", ca_file="/nonexistent")
-    for p in ("/v1/records/search", "/v1/records/doc", "/v1/metrics", "/v1/version"):
+    for m, p in (("GET", "/v1/records/search"), ("POST", "/v1/records/doc"), ("GET", "/v1/records/xxx"),
+                 ("GET", "/v1/metrics"), ("GET", "/v1/version"), ("GET", "/v1/regs/../metrics")):
         try:
-            c._request("GET", p)
+            c._request(m, p)
         except kure_client.KureError as e:
             assert "허용되지 않은 경로" in str(e)
         else:
-            raise AssertionError(f"{p} 호출이 막히지 않음")
+            raise AssertionError(f"{m} {p} 호출이 막히지 않음")
 
 
 def test_client_refuses_loose_key_permissions_and_hides_key():
@@ -308,12 +311,17 @@ def test_client_refuses_loose_key_permissions_and_hides_key():
     assert "SECRET" not in repr(c)
 
 
-def test_no_tls_disable_and_no_records_tools_in_source():
+def test_no_tls_disable_and_only_two_records_paths_in_source():
     src = (HERE / "kure_client.py").read_text(encoding="utf-8") + (HERE / "kure_provider.py").read_text(encoding="utf-8")
+    src += (HERE / "kure_records.py").read_text(encoding="utf-8")
     for bad in ("verify=False", "CERT_NONE", "check_hostname = False", "check_hostname=False"):
         assert bad not in src, bad
-    code = [ln for ln in src.splitlines() if not ln.lstrip().startswith("#") and '"""' not in ln]
-    assert not any("/v1/records" in ln for ln in code), "기록물 경로 호출 코드가 있으면 안 된다"
+    import re as _re
+    nodoc = _re.sub(r'"""[\s\S]*?"""', "", src)                       # 독스트링 제외(설명 문장)
+    code = [ln.split("  #", 1)[0] for ln in nodoc.splitlines() if not ln.lstrip().startswith("#")]
+    paths = {m for ln in code for m in _re.findall(r"/v1/records/[A-Za-z_]*", ln)}
+    assert paths <= {"/v1/records/search", "/v1/records/doc", "/v1/records/"}, paths   # 두 경로(+접두 판정)만
+    assert not any("/v1/metrics" in ln for ln in code), "지표 경로 호출 코드가 있으면 안 된다"
     assert not any("v1_chunk_ids" in ln for ln in code if "⛔" not in ln), "v1_chunk_ids 사용 금지"
     assert "aurora" not in src.lower()
 

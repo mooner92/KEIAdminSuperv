@@ -1,4 +1,4 @@
-"""kure_client.py — data05 KURE 규정 API(v1) 클라이언트. **규정 조회 전용**(scope `regs:read`).
+"""kure_client.py — data05 KURE API(v1) 클라이언트. 규정 조회(`regs:read`) + 기록물 검색·열람(`records:read`).
 
 왜(2026-10-22): 검색 제공자를 legacy(104 로컬 KURE-v1 Chroma)와 kurev2(data05 KURE-v2 API) 중에서
 고를 수 있게 한다(`RAG_SEARCH_PROVIDER`, 기본 legacy). 이 모듈은 HTTP만 맡고, 결과를 호롱 근거
@@ -7,12 +7,16 @@
 ⛔ 키: 파일(`KURE_API_KEY_FILE`)에서 읽어 **요청 헤더에만** 넣는다. 로그·예외 메시지·repr에 넣지 않는다.
    키 파일이 그룹·기타 사용자에게 열려 있으면(600보다 넓으면) 쓰지 않는다.
 ⛔ TLS: 사설 CA(`KURE_CA_FILE`)로 **검증을 켠 채** 호출한다. 검증을 끄는 설정은 두지 않는다.
-⛔ 경로 허용 목록: `/v1/health`와 `/v1/regs/*`만. 기록물(records) 등 다른 경로는 이 클라이언트로 부를 수 없다.
+⛔ 경로 허용 목록: `/v1/health`·`/v1/regs/*` + 기록물 **두 개만 정확히**(`POST /v1/records/search`,
+   `GET /v1/records/doc` — 2026-11-13 사용자 결정: 호롱은 원내 전용이라 기록물 검색을 연다, docs/75 §15).
+   `/v1/metrics`·`/v1/records/` 아래 다른 경로·`.`/`..` 경로 조각은 요청 전에 막는다.
+⛔ 기록물 장애는 규정 호출을 막지 않는다 — 냉각(일시 차단)을 경로 묶음(regs·records)별로 따로 둔다.
 ⛔ 프록시 무시(trust_env=False): data05는 사내망 직결 대상이다.
 """
 from __future__ import annotations
 
 import os
+import re
 import ssl
 import stat
 import threading
@@ -30,7 +34,22 @@ MAX_RETRY_AFTER = 10.0
 # 연결 실패·5xx 뒤에는 이 시간 동안 호출하지 않고 바로 legacy로 강등한다(요청마다 시간 초과를 기다리지 않게).
 COOLDOWN = float(os.environ.get("KURE_COOLDOWN", "60"))
 
-_ALLOWED = ("/v1/health", "/v1/regs/")
+_ALLOWED = ("/v1/health", "/v1/regs/")                       # 접두 허용(규정 조회)
+_ALLOWED_EXACT = {("POST", "/v1/records/search"), ("GET", "/v1/records/doc")}   # 기록물 — 정확히 이 둘만
+_DOT_SEG = re.compile(r"(^|/)\.{1,2}(/|$)|%2e", re.I)
+
+
+def path_allowed(method: str, path: str) -> bool:
+    """허용 목록 판정(요청 전). 기록물은 메서드+경로가 정확히 맞아야 하고, 점 경로 조각은 어디서든 거부."""
+    if _DOT_SEG.search(path) or "?" in path or "#" in path:
+        return False
+    if path.startswith("/v1/records"):
+        return (method.upper(), path) in _ALLOWED_EXACT
+    return path.startswith(_ALLOWED)
+
+
+def _lane(path: str) -> str:
+    return "records" if path.startswith("/v1/records/") else "regs"
 
 
 class KureError(Exception):
@@ -60,7 +79,7 @@ class KureClient:
         self._client: httpx.Client | None = None
         self._key: str | None = None
         self._lock = threading.Lock()
-        self._down_until = 0.0
+        self._down = {"regs": 0.0, "records": 0.0}   # 냉각 끝 시각 — 경로 묶음별(기록물 장애가 규정을 막지 않게)
 
     def __repr__(self) -> str:   # 키를 담지 않는다
         return f"KureClient(base={self.base!r})"
@@ -88,15 +107,19 @@ class KureClient:
                                                 trust_env=False)
         return self._client
 
-    def available(self) -> bool:
-        return time.monotonic() >= self._down_until
+    def available(self, lane: str = "regs") -> bool:
+        return time.monotonic() >= self._down.get(lane, 0.0)
+
+    def _cool(self, lane: str):
+        self._down[lane] = time.monotonic() + COOLDOWN
 
     # ── 호출 ──
     def _request(self, method: str, path: str, *, params=None, json=None, auth: bool = True,
                  ok=(200,)) -> tuple[int, dict]:
-        if not path.startswith(_ALLOWED):
-            raise KureError("허용되지 않은 경로(규정 조회 전용 클라이언트)", kind="config")
-        if not self.available():
+        if not path_allowed(method, path):
+            raise KureError("허용되지 않은 경로(규정 조회·기록물 검색/열람 전용 클라이언트)", kind="config")
+        lane = _lane(path)
+        if not self.available(lane):
             raise KureError("data05 일시 차단(직전 실패 후 대기 중)", kind="cooldown")
         c = self._http()
         headers = {"X-API-Key": self._key} if auth else {}
@@ -104,7 +127,7 @@ class KureClient:
             try:
                 r = c.request(method, path, params=params, json=json, headers=headers)
             except httpx.HTTPError as e:   # 연결·TLS·시간 초과 — 재시도 없이 강등
-                self._down_until = time.monotonic() + COOLDOWN
+                self._cool(lane)
                 raise KureError(f"접속 실패({type(e).__name__})", kind="connect") from None
             if r.status_code in (429, 503) and attempt < RETRIES:
                 try:
@@ -120,7 +143,7 @@ class KureClient:
             body = {}
         if r.status_code not in ok:
             if r.status_code >= 500:
-                self._down_until = time.monotonic() + COOLDOWN
+                self._cool(lane)
             info = {k: body.get(k) for k in ("error", "reason", "required_scope")
                     if isinstance(body, dict) and body.get(k)}
             raise KureError(f"HTTP {r.status_code} {info}", status=r.status_code, body=body)
@@ -150,6 +173,31 @@ class KureClient:
             return self._request("GET", path)
         except KureError as e:
             if e.status == 404 and isinstance(e.body, dict) and "found" in e.body:
+                return 404, e.body
+            raise
+
+
+    # ── 기록물(records:read) — 2026-11-13. 호출부는 kure_records.py(켜기/끄기·형식·통계) ──
+    def records_search(self, query: str, k: int = 5, exact: bool = False, date_from: str | None = None,
+                       date_to: str | None = None, gubun: str | None = None, dept: str | None = None) -> dict:
+        """POST /v1/records/search. 호롱은 k≤5(GPU 대기열 공유). 날짜는 YYYYMMDD만, 구분은 생산|접수만 보낸다."""
+        payload = {"query": (query or "")[:2000], "k": max(1, min(int(k), 5)), "exact": bool(exact), "rerank": True}
+        for key, v in (("date_from", date_from), ("date_to", date_to)):
+            if v and re.fullmatch(r"\d{8}", str(v)):
+                payload[key] = str(v)
+        if gubun in ("생산", "접수"):
+            payload["gubun"] = gubun
+        if dept:
+            payload["dept"] = str(dept)[:50]
+        return self._request("POST", "/v1/records/search", json=payload)[1]
+
+    def records_doc(self, doc_id: str, annotation: bool = False) -> tuple[int, dict]:
+        """GET /v1/records/doc?id=…(doc_id의 '|'는 %7C로 인코딩). 없는 ID는 404 doc_not_found — (404, body)로 돌려준다."""
+        params = {"id": doc_id, "annotation": "true" if annotation else "false"}
+        try:
+            return self._request("GET", "/v1/records/doc", params=params)
+        except KureError as e:
+            if e.status == 404 and isinstance(e.body, dict) and e.body.get("error") == "doc_not_found":
                 return 404, e.body
             raise
 

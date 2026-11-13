@@ -44,6 +44,7 @@ NOTE_TITLES = ("⚠️ **수치 확인 필요**",      # rag_core.numeric_guard_
                "⚠️ **현행 여부 확인**",       # kure_provider.currency_note(kurev2 출처 표지)
                "⚠️ **시행일 확인**",         # reg_aids.effective_note(옛 부칙 시행일·개정일 답변)
                "ℹ️ **업무 확인 요청**",       # reg_aids.clarify_note(전결 업무 되묻기)
+               "ℹ️ **기록물 검색 실패**",     # agent_core.RECORDS_FAIL_NOTE(기록물 도구 실패 — 규정만으로 답함)
                "최종 판단은")                # rag_core.DISCLAIMER(면책)
 def _strip_trailing_notes(t: str) -> str:
     """꼬리의 시스템 노트·면책 문단 제거 — 거부 판정은 모델 본문만 봐야 한다."""

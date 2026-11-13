@@ -127,6 +127,9 @@ class ChatReq(BaseModel):
     messages: list
     temperature: float | None = 0.1
     stream: bool | None = False  # 본 구현은 비스트리밍(필요 시 SSE로 확장)
+    # 기록물 도구(docs/75 §15): 이 무상태 엔드포인트는 요청이 켤 때만 쓴다 — 일일 평가 등이 결과를 파일로
+    # 남기므로 기록물 내용이 평가 파일에 섞이지 않게 기본 끔. 채팅 화면(/app/chats)은 서버 설정을 따른다.
+    x_records: bool | None = None
 
 
 @app.get("/health")
@@ -159,6 +162,16 @@ def health():
                 out["status"] = "degraded"
         except Exception as e:  # noqa: BLE001
             out["kure"] = {"error": type(e).__name__}
+    try:   # 기록물 도구(docs/75 §15) — 켜짐 여부·상태·건수만(질의·본문·doc_id 없음)
+        import kure_records
+        rs = kure_records.state()
+        out["records"] = {"enabled": kure_records.ENABLED, "state": rs,
+                          **{k: kure_records.STATS[k] for k in ("calls", "ok", "errors", "auth_errors",
+                                                                "last_tool", "last_status", "last_error_kind", "last_ms")}}
+        if rs == "auth":   # 기록물 권한 오류 = data05 정책 문제 — 숨기지 않는다
+            out["status"] = "degraded"
+    except Exception as e:  # noqa: BLE001
+        out["records"] = {"error": type(e).__name__}
     return out
 
 
@@ -170,6 +183,12 @@ def models():
 
 class AgentToolReq(BaseModel):
     query: str | None = None
+    doc_id: str | None = None      # /record — 기록물 문서ID
+    exact: bool | None = None      # /records — 문서번호 정확 일치
+    date_from: str | None = None
+    date_to: str | None = None
+    gubun: str | None = None
+    dept: str | None = None
     regulation: str | None = None
     article: str | None = None
     question: str | None = None   # /absent — 질문 핵심어 대조용
@@ -200,6 +219,21 @@ def agent_toc(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=
     return agent_core.tool_toc(req.regulation or "")
 
 
+@app.post("/v1/agent/records")
+def agent_records(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=None)):
+    """기록물 검색(docs/75 §15) — 실패도 200 + failed 표지로 돌려준다(답변은 규정만으로 계속)."""
+    _agent_auth(x_kei_agent_token)
+    return agent_core.tool_records(req.query or "", exact=bool(req.exact), date_from=req.date_from,
+                                   date_to=req.date_to, gubun=req.gubun, dept=req.dept)
+
+
+@app.post("/v1/agent/record")
+def agent_record(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=None)):
+    """기록물 열람(docs/75 §15)."""
+    _agent_auth(x_kei_agent_token)
+    return agent_core.tool_record(req.doc_id or "")
+
+
 @app.post("/v1/agent/absent")
 def agent_absent(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=None)):
     """검증 턴 힌트 — 질문 핵심어 중 근거에 없는 말(결정적, LLM 0회). 러너가 직접 부른다(LLM 도구 아님)."""
@@ -207,9 +241,10 @@ def agent_absent(req: AgentToolReq, x_kei_agent_token: str | None = Header(defau
     return agent_core.tool_absent(req.question or "", req.context or "")
 
 
-def _agent_chat(user_msg: str, history: list, port: int):
-    """model=kei-agent 요청: 에이전트로 답하고 서비스와 같은 응답 형태로 반환. 실패면 None(단발로 강등)."""
-    res = agent_core.run_agent(user_msg, history, port=port)
+def _agent_chat(user_msg: str, history: list, port: int, records: bool = False):
+    """model=kei-agent 요청: 에이전트로 답하고 서비스와 같은 응답 형태로 반환. 실패면 None(단발로 강등).
+    records: 요청이 x_records=true일 때만 기록물 도구(서버 설정도 켜져 있어야 함)."""
+    res = agent_core.run_agent(user_msg, history, port=port, records=bool(records))
     if not res:
         return None
     answer, context, srcs = res["answer"], res["context"], res["srcs"]
@@ -240,7 +275,7 @@ def chat(req: ChatReq, request: Request):
     if agent_core.wants(req.model):
         # 도구 콜백 포트 = 이 서버 소켓의 포트(Host 헤더는 프록시 뒤에서 달라질 수 있다)
         port = (request.scope.get("server") or (None, 9000))[1]
-        resp = _agent_chat(user_msg, history, port)
+        resp = _agent_chat(user_msg, history, port, records=bool(req.x_records))
         if resp is not None:
             return resp
         agent_fallback = True   # 에이전트 실패 → 아래 단발 경로로 강등(응답에 표시)
