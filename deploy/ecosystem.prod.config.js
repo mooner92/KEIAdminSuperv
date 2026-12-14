@@ -65,10 +65,14 @@ module.exports = {
         RAG_SEARCH_PROVIDER: "kurev2",
         KURE_BASE: "https://192.168.1.105:8771",
         KURE_CA_FILE: "/home/mhchoi/.config/horong-kure/kure-ca.crt",
-        KURE_API_KEY_FILE: "/home/mhchoi/.config/horong-kure/kure_horong.key",
-        // 기록물 검색 도구(docs/75 §15, 2026-11-13 사용자 결정 — 원내 전용). 채팅 에이전트가 과거 처리 사례를 찾을 때.
-        // 끄기 = "0"으로 바꾸고 kei-rag-api만 재시작(도구 목록에서 빠지고 규정만 사용).
-        KURE_RECORDS_ENABLED: "1",
+        // 2026-12-14(v1.16.0, docs/75 §16-7): 새 data05 서버(adminkb) 키 — 옛 키(kure_horong.key)는 401로 거절된다.
+        KURE_API_KEY_FILE: "/home/mhchoi/.config/horong-kure/kure_horong_adminkb.key",
+        // 후보(최대 20)를 로컬 리랭커로 다시 줄 세운다(새 서버는 낱말 맞추기뿐 — 미리보기 3199와 같은 설정).
+        KURE_RERANK: "1",
+        // 기록물 검색 도구(docs/75 §15). 새 서버에 /v1/records가 없어(404) 끈다 — 2026-12-14. 서버가 다시 열면 "1".
+        KURE_RECORDS_ENABLED: "0",
+        // 통합 지식(정리 카드·일 처리 안내·과거 처리 관행, docs/75 §17) — 미리보기에서만 켬. 운영은 사용자 결정 후.
+        KURE_KB_ENABLED: "0",
         // 운영자 알림(docs/66) — 토큰은 local.js. 미설정 = 발송 안 함(fail-safe)
         SLACK_BOT_TOKEN: "",
         SLACK_CHANNEL: "#horong",
