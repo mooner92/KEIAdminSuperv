@@ -2989,7 +2989,7 @@ def post_message(cid: int, body: MsgIn, request: Request, stream: bool = False,
             s.refresh(um)
             s.refresh(am)
             s.refresh(cs)
-            sugg = rag_core.suggest_followups(q, sources)  # docs/26 — 무LLM 후속 제안(휘발성)
+            sugg = rag_core.suggest_followups(q, sources, ans)  # docs/26 — 무LLM 후속 제안(휘발성)
             return {"user": _msg(um), "assistant": _msg(am), "session": _ses(cs), "suggestions": sugg,
                     "x_gates": rag_core.gate_summary(ans, context, sources)}  # specs/16 W1-E 텔레메트리
 
@@ -3087,7 +3087,7 @@ def post_message(cid: int, body: MsgIn, request: Request, stream: bool = False,
             am, cs = _save_assistant(full)
             saved = True
             try:
-                sugg = rag_core.suggest_followups(q, sources2)  # docs/26 — 무LLM 후속 제안(휘발성)
+                sugg = rag_core.suggest_followups(q, sources2, full)  # docs/26 — 무LLM 후속 제안(휘발성)
             except Exception:  # noqa: BLE001
                 sugg = []
             yield _sse({"type": "done", "assistant": _msg(am), "session": _ses(cs) if cs else None,
@@ -3173,7 +3173,7 @@ def post_message(cid: int, body: MsgIn, request: Request, stream: bool = False,
                 yield _sse({"type": "delta", "t": full[i:i + 24]})
                 time.sleep(0.01)
             try:
-                sugg = rag_core.suggest_followups(q, srcs2)
+                sugg = rag_core.suggest_followups(q, srcs2, full)
             except Exception:  # noqa: BLE001
                 sugg = []
             yield _sse({"type": "done", "assistant": _msg(am), "session": _ses(cs) if cs else None,

@@ -172,6 +172,13 @@ def health():
             out["status"] = "degraded"
     except Exception as e:  # noqa: BLE001
         out["records"] = {"error": type(e).__name__}
+    try:   # 통합 지식(docs/75 §17) — 켜짐 여부·상태·건수만(질의·본문 없음)
+        import kure_kb
+        out["kb"] = {"enabled": kure_kb.ENABLED, "state": kure_kb.state(),
+                     **{k: kure_kb.STATS[k] for k in ("calls", "ok", "errors", "last_tool", "last_status",
+                                                     "last_error_kind", "last_ms")}}
+    except Exception as e:  # noqa: BLE001
+        out["kb"] = {"error": type(e).__name__}
     return out
 
 
@@ -193,6 +200,8 @@ class AgentToolReq(BaseModel):
     article: str | None = None
     question: str | None = None   # /absent — 질문 핵심어 대조용
     context: str | None = None
+    id: str | None = None          # /kb_card·/kb_read — 카드 c숫자·단락 d:…#숫자(docs/75 §17)
+    task: str | None = None        # /kb_playbook — 하려는 일
 
 
 def _agent_auth(token: str | None):
@@ -232,6 +241,31 @@ def agent_record(req: AgentToolReq, x_kei_agent_token: str | None = Header(defau
     """기록물 열람(docs/75 §15)."""
     _agent_auth(x_kei_agent_token)
     return agent_core.tool_record(req.doc_id or "")
+
+
+@app.post("/v1/agent/kb_search")
+def agent_kb_search(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=None)):
+    """통합 지식 검색(docs/75 §17) — 실패도 200 + failed 표지(답변은 1차 근거로 계속)."""
+    _agent_auth(x_kei_agent_token)
+    return agent_core.tool_kb_search(req.query or "")
+
+
+@app.post("/v1/agent/kb_read")
+def agent_kb_read(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=None)):
+    _agent_auth(x_kei_agent_token)
+    return agent_core.tool_kb_read(req.id or "")
+
+
+@app.post("/v1/agent/kb_card")
+def agent_kb_card(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=None)):
+    _agent_auth(x_kei_agent_token)
+    return agent_core.tool_kb_card(req.id or "")
+
+
+@app.post("/v1/agent/kb_playbook")
+def agent_kb_playbook(req: AgentToolReq, x_kei_agent_token: str | None = Header(default=None)):
+    _agent_auth(x_kei_agent_token)
+    return agent_core.tool_kb_playbook(req.task or "")
 
 
 @app.post("/v1/agent/absent")
