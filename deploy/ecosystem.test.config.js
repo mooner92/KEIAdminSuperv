@@ -1,12 +1,15 @@
 /**
- * PM2 — **테스트 서버 3100** (2026-10-08 역할 교체 — 운영은 3101, deploy/ecosystem.prod.config.js).
+ * PM2 — **테스트 서버**(2026-10-08 역할 교체 — 운영은 3101, deploy/ecosystem.prod.config.js).
  *
- *   테스트: 웹 3100 → RAG API 9000 · 작업트리 /KEIAdminSuperv (브랜치 dev)
+ *   테스트: RAG API 9000 · 작업트리 /KEIAdminSuperv (브랜치 dev) · 웹 3102(평소 꺼 둠)
+ *
+ * 2026-12-14(v1.15.0): 3100은 예전 화면 운영본이 쓴다(deploy/ecosystem.classic.config.js — 실데이터).
+ * 테스트 웹은 3102로 옮겨 평소 꺼 두고, 화면 검사는 3199 미리보기에서 한다(verify-*.mjs 기본 주소).
  *
  * 새 기능은 여기(dev)에서 먼저 검증하고, 운영 반영은 운영자가 승격을 지시할 때만(dev → main).
  * 데이터는 교체 전 3100(구 운영)이 쓰던 것 — 실사용 없음(사용자 2명·최근 활동 0, 2026-10-08 실측).
  *
- *   pm2 start /KEIAdminSuperv/deploy/ecosystem.test.config.js --only kei-rag-api-test,kei-guide-test
+ *   pm2 start /KEIAdminSuperv/deploy/ecosystem.test.config.js --only kei-rag-api-test   (웹이 필요할 때만 kei-guide-test)
  *
  * ⛔ Slack 알림 끔 — local.js의 토큰을 지운다(테스트 소음이 운영 채널로 가지 않게).
  * dev 편의: 인증코드 루프백 동봉(E2E용, 원격 요청엔 미동봉 — 보안 스캔 F22)·가입 RL 완화.
@@ -77,7 +80,7 @@ module.exports = {
       autorestart: true,
       max_restarts: 10,
       watch: false,
-      env: { HOST: "0.0.0.0", PORT: "3100", RAG_PORT: "9000" },
+      env: { HOST: "0.0.0.0", PORT: "3102", RAG_PORT: "9000" }, // 3100은 예전 화면 운영본(실데이터) — 겹치지 않게
     },
   ],
 };

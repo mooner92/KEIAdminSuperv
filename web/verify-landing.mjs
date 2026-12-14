@@ -11,7 +11,7 @@ if (!TEST_PW) {
   console.error("❌ APP_TEST_PASS 미설정 — 검증 계정 비밀번호는 환경변수로만 받습니다.");
   process.exit(2);
 }
-const BASE = process.env.VERIFY_BASE || "http://localhost:3100";
+const BASE = process.env.VERIFY_BASE || "http://localhost:3199";
 // 헤드리스는 GPU가 없어 WebGL을 CPU(SwiftShader)로 그린다 — 동작 줄이기로 연속 렌더를 끄면 스크롤 때만 그린다.
 const b = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 import { makeCheck } from "./verify-lib.mjs";

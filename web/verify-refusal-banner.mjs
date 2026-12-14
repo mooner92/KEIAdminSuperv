@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import { chromium } from "playwright";
 
-const BASE = process.env.VERIFY_BASE || "http://localhost:3100";
+const BASE = process.env.VERIFY_BASE || "http://localhost:3199";
 const SHOT = process.env.SHOT_DIR || "/tmp";
 const FLAGS = process.env.FLAGS_JSON ? JSON.parse(fs.readFileSync(process.env.FLAGS_JSON, "utf-8")) : {};
 const fails = [];
