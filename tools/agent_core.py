@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import rag_core
@@ -111,6 +112,55 @@ VERIFY_PROMPT = (
 )
 
 
+# ── 통합 지식(2026-12-14 사용자 결정 "새 MCP 활용", docs/75 §17) — KURE_KB_ENABLED=1일 때 ──
+# data05 adminkb의 정리 카드·대표 페이지·플레이북·원문 단락을 쓴다. 도구 목록을 통합 지식 중심으로 바꾸고
+# (search_kb·read_source·read_article·open_card·playbook), 1차 근거에 관련 카드·대표 페이지를 덧붙인다.
+KB_TOOLS = ("search_kb", "read_source", "open_card", "playbook")
+KB_MAX_TOOLS = int(os.environ.get("RAG_AGENT_KB_MAX_TOOLS", "4"))
+PREAMBLE_KB = (
+    "너는 KEI 행정 도우미 **에이전트**다. 사용자 메시지의 [근거]에는 1차 검색 결과(규정·가이드 원문)와 통합 지식의"
+    " 정리 카드·일 처리 안내가 이미 들어 있고, 다음 도구로 근거를 보충할 수 있다:\n"
+    "· read_article(regulation, article) — 조문·별표 전문 열람. [근거]가 다른 조나 '별표 N'을 인용만 하고"
+    " 본문이 없을 때, 금액·한도·일수를 별표 원문에서 확인할 때 쓴다(금액표는 이것으로 연다).\n"
+    "· search_kb(query) — 통합 지식 검색. 관련 정리 카드와 원문 단락 목록(id)을 돌려준다. 질문의 일상어를 업무 용어로 바꿔 쓴다.\n"
+    "· read_source(id) — 원문 단락 전문 읽기(search_kb·카드에 나온 'd:…#숫자' id 그대로). 금액·기한·조건을 단정하기 전에 쓴다.\n"
+    "· open_card(id) — 정리 카드(c숫자) 전체: 문장마다 근거와 읽을 단락 id, 근거끼리 어긋나는 곳, 직접 확인할 값.\n"
+    "· playbook(task) — 하려는 일(예: 국외출장 정산, 회의 결과보고)에 볼 것: 지금 기준·계산식·직접 확인할 값.\n"
+    f"도구는 최대 {KB_MAX_TOOLS}회. 작업은 두 단계다: 먼저 [점검](근거 유무 표시 + 빈 곳만 도구로 보충),"
+    " 그다음 [최종 답변].\n"
+    "아래 규칙에서 [근거]란 **1차 검색 결과와 이번 대화에서 도구가 돌려준 결과 전체**를 말한다."
+    " 그 밖의 내용은 [근거]에 없는 것이다.\n\n"
+)
+KB_RULES = (
+    "[통합 지식 사용 규칙] ① [근거]는 세 층이다 — **원문**(머리줄이 [규정명 제N조]·[가이드명]인 블록), "
+    "**정리 카드·일 처리 안내**(머리줄에 '담당자 확인 전' — 모델이 여러 자료를 꿴 요약), **과거 처리 관행**(머리줄 [과거 처리 관행 r번호] — 기록물·안내 공문에서 본 과거 처리, 규정 아님)."
+    " ② 금액·기한·비율·자격·의무는 **원문 문장으로만** 단정한다. 카드·안내에만 있는 값은 '정리 카드 기준(담당자 확인 전)'이라고"
+    " 밝히거나 read_source·read_article로 원문을 읽어 확인한 뒤 쓴다."
+    " ③ 카드·안내에 '근거끼리 어긋남'이 있고 질문과 관련되면 원문(규정) 기준으로 답하고, 실무 처리가 다르다는 점을 한 줄로 알린다."
+    " ④ '직접 확인할 것' 가운데 질문과 관련된 항목은 답 끝에 'ERP·전자결재에서 직접 확인할 것'으로 짧게 안내한다."
+    " ⑤ 출처 표기: 원문은 [규정명 제N조] 또는 [가이드명], 카드는 [정리 카드 c번호], 안내는 [일 처리 안내 p번호](머리줄이 '일 처리 안내 p…'인 블록만), 관행은 [과거 처리 관행 r번호]."
+    " 관행을 쓸 때는 '과거에는 이렇게 처리했다(규정 아님)'로 쓰고, 안내 공문이면 그 연도를 함께 밝힌다(오래된 안내는 지금과 다를 수 있다)."
+    " ⑥ '구판·숨김' 표시가 붙은 자료는 현행 근거로 쓰지 않는다."
+)
+KB_FINAL = " 정리 카드·일 처리 안내에만 있는 값은 원문으로 확인했을 때만 단정하고, 아니면 '정리 카드 기준(담당자 확인 전)'이라고 밝혀라."
+KB_VERIFY = (
+    "\n⑥ 통합 지식: 금액·기한·비율을 정리 카드·일 처리 안내만 보고 단정했다면 원문 [근거]로 바꾸거나"
+    " '정리 카드 기준(담당자 확인 전)'으로 고쳐 쓴다. 카드에 '근거끼리 어긋남'이 있으면 규정 기준을 먼저 쓴다."
+)
+
+
+_KB_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="kb-seed")
+
+
+def kb_on() -> bool:
+    """이번 답변에서 통합 지식을 쓰는가 — 서버 설정(KURE_KB_ENABLED)과 data05 제공자가 함께 켜져 있어야 한다."""
+    try:
+        import kure_kb
+        return kure_kb.ENABLED and _kure_on()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # ── 기록물 도구(2026-11-13, docs/75 §15) — KURE_RECORDS_ENABLED=1일 때만 도구 목록·규칙에 들어간다 ──
 RECORD_TOOLS = ("search_records", "read_record")
 RECORDS_TOOLS_TEXT = (
@@ -146,12 +196,15 @@ def records_on(requested: bool | None = None) -> bool:
     return on and requested is not False
 
 
-def system_prompt(records: bool = False) -> str:
-    """에이전트 system = 도구 절차(추가) + 서비스 SYSTEM(불변). 강화만, 약화 없음."""
+def system_prompt(records: bool = False, kb: bool = False) -> str:
+    """에이전트 system = 도구 절차(추가) + 서비스 SYSTEM(불변). 강화만, 약화 없음.
+    kb면 도구 안내를 통합 지식 중심(PREAMBLE_KB)으로 바꾸고 KB_RULES를 덧붙인다(docs/75 §17)."""
+    base, cap = (PREAMBLE_KB, KB_MAX_TOOLS) if kb else (PREAMBLE, MAX_TOOLS)
+    rules = (KB_RULES + "\n\n") if kb else ""
     if not records:
-        return PREAMBLE + rag_core.SYSTEM
-    pre = PREAMBLE.replace(f"도구는 최대 {MAX_TOOLS}회.", RECORDS_TOOLS_TEXT + f"규정 도구는 최대 {MAX_TOOLS}회.")
-    return pre + RECORDS_RULES + "\n\n" + rag_core.SYSTEM
+        return base + rules + rag_core.SYSTEM
+    pre = base.replace(f"도구는 최대 {cap}회.", RECORDS_TOOLS_TEXT + f"규정 도구는 최대 {cap}회.")
+    return pre + rules + RECORDS_RULES + "\n\n" + rag_core.SYSTEM
 
 
 # ── 도구 백엔드 ──────────────────────────────────────────────────────────────
@@ -219,6 +272,7 @@ def _finish(srcs: list, blocks: list) -> dict:
         if rag_core.APPROVAL_ROWS:   # 위임전결 별표 행 → 업무·금액구간·전결권자 줄(검색 결과와 같은 변환)
             rag_core._approval_rows_overlay(srcs, blocks)
         rag_core._overlay_table_integrity(srcs, blocks)
+    rag_core._unstack_br_tables(blocks)   # 조문 전문(별표)도 검색 결과와 같게 편다(docs/75 §16-9)
     return {"text": "\n\n---\n\n".join(blocks), "sources": srcs}
 
 
@@ -258,7 +312,7 @@ def _kure_failed(e: Exception, what: str):
 
 
 def _kure_article(regulation: str, article: str) -> dict | None:
-    """kurev2: data05 조문 열람(GET /v1/regs/docs/{doc_id}/articles/{ref}). 실패면 None(legacy 강등)."""
+    """kurev2: data05 조문 열람(GET /v1/article?doc=&ref=, 별표는 목차→/v1/unit). 실패면 None(legacy 강등)."""
     try:
         import kure_provider
         r = kure_provider.article(regulation, article, rag_core.CTX_MAX_CHARS)
@@ -327,6 +381,32 @@ def tool_toc(regulation: str) -> dict:
         lines.append(f"- {jo}: {first[:60]}")
     text = f"[{name} 목차] (조 {len(lines)}개)\n" + "\n".join(lines[:150])
     return {"text": text, "sources": []}
+
+
+def tool_kb_search(query: str) -> dict:
+    """통합 지식 검색(docs/75 §17) — 정리 카드 요약 + 원문 단락 목록. 실패해도 예외 없이 failed 표지."""
+    import kure_kb
+    return kure_kb.search(query)
+
+
+def tool_kb_card(card_id: str) -> dict:
+    import kure_kb
+    return kure_kb.card(card_id)
+
+
+def tool_kb_playbook(task: str) -> dict:
+    import kure_kb
+    return kure_kb.playbook(task)
+
+
+def tool_kb_read(unit_id: str) -> dict:
+    """원문 단락 전문 — 기존 근거와 같은 오버레이(삭제 조문·표 손상·전결 행·쌓인 표 펴기)를 씌운다."""
+    import kure_kb
+    got = kure_kb.read_unit(unit_id)
+    if got is None:
+        return {"text": f"단락 '{unit_id}'을(를) 읽지 못했습니다. id를 search_kb 결과에서 그대로 쓰세요.", "sources": []}
+    block, src = got
+    return _finish([src], [block])
 
 
 def tool_records(query: str, exact: bool = False, date_from: str | None = None, date_to: str | None = None,
@@ -508,14 +588,25 @@ def progress_label(ev: dict) -> dict:
     cut = lambda x, n=28: (str(x)[:n] + "…") if len(str(x)) > n else str(x)  # noqa: E731
     if st == "seed":
         label = f"관련 규정 {ev.get('n', 0)}건을 찾았어요"
+        if ev.get("kb"):
+            label = f"관련 규정 {ev.get('n', 0)}건 · 통합 지식 {ev['kb']}건을 찾았어요"
     elif st == "check":
         label = "근거가 충분한지 점검하는 중…"
     elif st == "tool" and ev.get("tool") == "search_regs":
         label = f"‘{cut(a.get('query', ''))}’(으)로 규정을 더 찾는 중…"
     elif st == "tool" and ev.get("tool") == "read_article":
-        label = f"{cut(a.get('regulation', ''), 20)} {cut(a.get('article', ''), 12)} 원문을 읽는 중…"
+        reg = re.sub(r"^\d+_", "", str(a.get("regulation", "")))   # 통합 지식 단락의 문서 id(7120_…)를 그대로 넘기기도 한다
+        label = f"{cut(reg, 20)} {cut(a.get('article', ''), 12)} 원문을 읽는 중…"
     elif st == "tool" and ev.get("tool") == "list_articles":
         label = f"{cut(a.get('regulation', ''), 20)} 목차를 살펴보는 중…"
+    elif st == "tool" and ev.get("tool") == "search_kb":
+        label = f"‘{cut(a.get('query', ''))}’(으)로 통합 지식을 찾는 중…"
+    elif st == "tool" and ev.get("tool") == "read_source":
+        label = "원문 단락을 읽는 중…"
+    elif st == "tool" and ev.get("tool") == "open_card":
+        label = f"정리 카드 {cut(a.get('id', ''), 10)}를 여는 중…"
+    elif st == "tool" and ev.get("tool") == "playbook":
+        label = f"‘{cut(a.get('task', ''), 20)}’ 일 처리 안내를 보는 중…"
     elif st == "tool" and ev.get("tool") == "search_records":
         # 검색어는 싣지 않는다. 단계 'records' — 화면(progressText)이 아는 단계가 아니면 일반 문구로 보인다.
         return {"stage": "records", "label": "관련 기록물을 찾는 중…"}
@@ -546,23 +637,47 @@ def run_agent(question: str, history=None, port: int = 9000, on_progress=None,
             for h in (history or []) if h.get("role") in ("user", "assistant") and h.get("content")]
     # 1차 근거 = 서비스 단발 경로와 같은 검색(멀티턴은 condense_query로 독립 검색어) — 기준선 이상 보장
     # seed=(context, sources) — 채팅 경로가 이미 같은 검색을 했으면 재사용(중복 검색 방지)
+    kb = kb_on()
+    # 통합 지식 1차 근거(카드·대표 페이지)는 원문 검색과 동시에 받는다 — 멀티턴 검색어 재작성(LLM)은 한 번만
+    q_search = rag_core.condense_query(question, hist) if (seed is None or kb) and hist else question
+    kb_fut = None
+    if kb:
+        import kure_kb
+        kb_fut = _KB_POOL.submit(kure_kb.seed, q_search)
     if seed is not None:
         context0, srcs0 = seed
     else:
-        q_search = rag_core.condense_query(question, hist)
         context0, srcs0 = rag_core.retrieve(q_search)
     rec_on = records_on(records)
+    hint = citation_hint(context0, srcs0)   # 조문 후보 힌트는 원문 근거로만(카드 덧붙이기 전)
+    n_kb = 0
+    if kb_fut is not None:
+        # 관련 정리 카드·대표 페이지를 원문 뒤에 붙인다(원문이 앞, 카드는 '담당자 확인 전' 표지). 실패는 빈 결과
+        try:
+            kb_blocks, kb_srcs = kb_fut.result(timeout=60)
+        except Exception as e:  # noqa: BLE001
+            print(f"[agent] ⚠ 통합 지식 1차 근거 실패(기존 근거로 계속): {type(e).__name__}")
+            kb_blocks, kb_srcs = [], []
+        # 통합 검색의 원문 단락 가운데 기존 검색에 이미 있는 조문은 뺀다(같은 조를 두 번 싣지 않음)
+        have = {(re.sub(r"\s+", "", s.get("규정명") or ""), re.sub(r"\s+", "", s.get("조") or "")) for s in srcs0}
+        keep = [i for i, s in enumerate(kb_srcs) if s.get("kind") != "article"
+                or (re.sub(r"\s+", "", s.get("규정명") or ""), re.sub(r"\s+", "", s.get("조") or "")) not in have]
+        kb_blocks, kb_srcs = [kb_blocks[i] for i in keep], [kb_srcs[i] for i in keep]
+        if kb_blocks:
+            context0 = SEP.join([b for b in [context0] if (b or "").strip()] + kb_blocks)
+            srcs0 = list(srcs0) + kb_srcs
+            n_kb = len(kb_blocks)
     payload = {
-        "seed": {"context": context0, "sources": srcs0, "hint": citation_hint(context0, srcs0)},
+        "seed": {"context": context0, "sources": srcs0, "hint": hint, "kb": n_kb},
         "temperature": 0.1,
-        "checkPrompt": CHECK_PROMPT, "finalPrompt": FINAL_PROMPT,
-        **({"verifyPrompt": VERIFY_PROMPT} if VERIFY else {}),
-        "question": question, "history": hist, "system": system_prompt(rec_on),
+        "checkPrompt": CHECK_PROMPT, "finalPrompt": FINAL_PROMPT + (KB_FINAL if kb else ""),
+        **({"verifyPrompt": VERIFY_PROMPT + (KB_VERIFY if kb else "")} if VERIFY else {}),
+        "question": question, "history": hist, "system": system_prompt(rec_on, kb),
         "records": rec_on, "recordsFinal": RECORDS_RULES, "recordsVerify": RECORDS_VERIFY,
-        "maxRecordSearch": 2, "maxRecordRead": 2,
+        "maxRecordSearch": 2, "maxRecordRead": 2, "kb": kb,
         "api": API_BASE.format(port=port), "token": TOKEN,
         "model": {"baseUrl": LLM_BASE, "id": LLM, "contextWindow": CTX, "maxTokens": 2048},
-        "maxToolCalls": MAX_TOOLS, "agentDir": str(OMP_HOME),
+        "maxToolCalls": KB_MAX_TOOLS if kb else MAX_TOOLS, "agentDir": str(OMP_HOME),
     }
     out = _spawn(bun, payload, on_progress)
     if out is None:
@@ -570,7 +685,7 @@ def run_agent(question: str, history=None, port: int = 9000, on_progress=None,
     # 기록물 도구 호출은 이름·소요·성공 여부만 남긴다(질의·doc_id 비보존 — 평가 파일에도 남지 않게)
     tcs = [({"tool": t.get("tool"), "ms": t.get("ms"), "chars": t.get("chars"), "failed": bool(t.get("failed"))}
             if t.get("tool") in RECORD_TOOLS else t) for t in out.get("toolCalls", [])]
-    trace = {"tool_calls": tcs, "ms": out.get("ms"), "llm": LLM, "records": rec_on}
+    trace = {"tool_calls": tcs, "ms": out.get("ms"), "llm": LLM, "records": rec_on, "kb": kb, "kb_seed": n_kb}
     if out.get("error"):
         print(f"[agent] ⚠ {out['error'][:300]}")
         return None

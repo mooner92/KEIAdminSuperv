@@ -68,13 +68,17 @@ def _restore():
 
 # ── 허용 목록 ──
 def test_allowlist_exact_records_paths():
-    ok = [("POST", "/v1/records/search"), ("GET", "/v1/records/doc"), ("GET", "/v1/health"),
-          ("POST", "/v1/regs/search"), ("GET", "/v1/regs/docs/x/toc")]
+    ok = [("POST", "/v1/records/search"), ("GET", "/v1/records/doc"), ("GET", "/healthz"),
+          ("POST", "/v1/search"), ("GET", "/v1/toc"), ("GET", "/v1/article"), ("GET", "/v1/docs"), ("GET", "/v1/unit"),
+          ("GET", "/v1/card"), ("GET", "/v1/page"), ("GET", "/v1/playbook")]   # 통합 지식(2026-12-14 사용자 결정, §17)
     bad = [("GET", "/v1/records/search"), ("POST", "/v1/records/doc"), ("GET", "/v1/records/xxx"),
            ("POST", "/v1/records/search/x"), ("GET", "/v1/records/"), ("GET", "/v1/records"),
            ("GET", "/v1/metrics"), ("GET", "/v1/version"), ("GET", "/v1/tools"),
-           ("GET", "/v1/regs/../metrics"), ("GET", "/v1/regs/%2e%2e/metrics"), ("GET", "/v1/regs/./x"),
-           ("GET", "/v1/regs/docs?x=1")]
+           ("POST", "/v1/regs/search"), ("GET", "/v1/health"),                       # 옛 경로(2026-12-11 내림)
+           ("GET", "/v1/search"), ("POST", "/v1/article"), ("POST", "/v1/card"), ("POST", "/v1/page"),
+           ("POST", "/v1/playbook"), ("POST", "/mcp"), ("GET", "/mcp"),              # MCP 엔드포인트는 쓰지 않는다(같은 지식을 REST로)
+           ("GET", "/v1/../metrics"), ("GET", "/v1/%2e%2e/metrics"), ("GET", "/v1/./toc"),
+           ("GET", "/v1/docs?x=1")]
     for m, p in ok:
         assert kure_client.path_allowed(m, p), (m, p)
     for m, p in bad:
@@ -158,7 +162,7 @@ def test_records_failure_does_not_block_regs():
         def h(req):
             if req.url.path.startswith("/v1/records/"):
                 return httpx.Response(503, json={"error": "wait_timeout"}, headers={"Retry-After": "5"})
-            return httpx.Response(200, json={"groups": [], "release_id": "r"})
+            return httpx.Response(200, json={"query": "q", "units": [], "cards": [], "rules": []})
         c = _client(h)
         try:
             c.records_search("x")
@@ -167,7 +171,7 @@ def test_records_failure_does_not_block_regs():
         else:
             raise AssertionError("3회 503이면 실패해야 한다")
         assert not c.available("records") and c.available("regs")
-        c.regs_search("국외출장")    # 규정은 계속 호출된다
+        c.search("국외출장")    # 규정은 계속 호출된다
     finally:
         _restore()
 

@@ -62,9 +62,9 @@ def test_503_retries_then_unavailable_with_cooldown():
             calls.append(1)
             return httpx.Response(503, json={"error": "wait_timeout"}, headers={"Retry-After": "5"})
         c = _client(h)
-        e = _err(c, lambda c: c.regs_search("질의"))
+        e = _err(c, lambda c: c.search("질의"))
         assert e.kind == "unavailable" and e.status == 503 and len(calls) == kure_client.RETRIES + 1, (e.kind, len(calls))
-        e2 = _err(c, lambda c: c.regs_search("질의"))
+        e2 = _err(c, lambda c: c.search("질의"))
         assert e2.kind == "cooldown" and len(calls) == kure_client.RETRIES + 1, "냉각 중엔 호출하지 않는다"
         assert KEY not in str(e) + str(e2) + repr(c)
     finally:
@@ -75,7 +75,7 @@ def test_connect_error_is_transient():
     def h(req):
         raise httpx.ConnectError("refused", request=req)
     c = _client(h)
-    e = _err(c, lambda c: c.regs_search("질의"))
+    e = _err(c, lambda c: c.search("질의"))
     assert e.kind == "connect" and not c.available()
 
 
@@ -87,7 +87,7 @@ def test_401_403_are_auth_errors_not_hidden():
             calls.append(1)
             return httpx.Response(status, json={"error": "x", "reason": reason})
         c = _client(h)
-        e = _err(c, lambda c: c.regs_search("질의"))
+        e = _err(c, lambda c: c.search("질의"))
         assert e.kind == "auth" and e.status == status and reason in str(e), (status, e.kind, str(e))
         assert len(calls) == 1, "권한 오류는 재시도하지 않는다"
         assert c.available(), "권한 오류는 냉각으로 숨기지 않는다(고치면 바로 복구)"
@@ -98,7 +98,7 @@ def test_429_retries_then_unavailable():
     _no_sleep()
     try:
         c = _client(lambda req: httpx.Response(429, json={"error": "queue_full"}, headers={"Retry-After": "5"}))
-        assert _err(c, lambda c: c.regs_search("q")).kind == "unavailable"
+        assert _err(c, lambda c: c.search("q")).kind == "unavailable"
     finally:
         _restore()
 
@@ -144,7 +144,7 @@ def _retrieve_with(kure_exc, hybrid=False):
            rag_core.DEFTERM_ROUTE, rag_core.EFFECTIVE_ROUTE, rag_core.APPROVAL_ROWS, rag_core.SCOPE_ANCHOR)
 
     class Boom:
-        def regs_search(self, *a, **k):
+        def search(self, *a, **k):
             raise kure_exc
     rag_core.SEARCH_PROVIDER = "kurev2"
     rag_core.backend = lambda: (FakeEmbed(), FakeCol(), None)

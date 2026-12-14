@@ -202,6 +202,86 @@ def _cap_blocks(blocks):
             break
     return out, truncated_last
 
+
+def _annex_promote_pick(srcs: list, parent_of: dict, score_of: dict) -> dict:
+    """앞으로 옮길 자동첨부 별표 고르기 → {id(src): (규정명, 제N조)} (_annex_after_parent 입력).
+
+    · 인용 조문마다 리랭커 점수 1위 별표 **하나만** — 별표는 길어(국외 정액표 2,800자) 둘을 옮기면 근거 단락이 거의 다 밀린다.
+    · 그 규정의 별표가 이미 직접 회수돼 있으면 옮기지 않는다 — 국내 질문에서 직접 잡힌 별표 2를 엉뚱한 국외 별표 5가
+      상한 밖으로 밀어낸 실측(2026-12-14). 점수 문턱은 두지 않는다: 표는 리랭커 점수가 낮게 나와(국외 숙박 질문의 별표 5가
+      0.56, 근거 최저 0.66) 문턱이면 정작 맞는 표가 빠진다. 점수는 같은 조문의 별표끼리 순서를 정하는 데만 쓴다."""
+    direct = {(s.get("규정명") or "").strip() for s in srcs
+              if id(s) not in parent_of and (s.get("조") or "").startswith("별표")}
+    best = {}
+    for s in srcs:
+        k = parent_of.get(id(s))
+        if k is None or k[0] in direct or id(s) not in score_of:
+            continue
+        if k not in best or score_of[id(s)] > best[k][0]:
+            best[k] = (score_of[id(s)], id(s))
+    return {i: k for k, (_, i) in best.items()}
+
+
+_BR_RE = re.compile(r"<br\s*/?>", re.I)
+
+
+def _unstack_br_rows(text: str) -> str:
+    """표 한 칸에 값 여러 개를 <br>로 쌓은 줄을 값 하나씩의 줄로 편다(docs/75 §16-9).
+    여비규정 별표 5(등급 가~라 네 값이 한 칸)를 9B 모델이 **다른 줄의 값**으로 읽었다 — 연구위원(제4호)·뉴욕(가)에
+    맞는 칸 대신 제1호 줄 나 등급의 값. 쌓인 칸들의 개수가 모두 같고(2칸 이상) 나머지 칸은 한 값일 때만 펴고,
+    안 쌓인 칸(구분 등)은 줄마다 되풀이해 줄 하나만 읽어도 뜻이 통하게 한다. 개수가 어긋나면 짝을 모르니 그대로."""
+    if "<br" not in text.lower():
+        return text
+    out = []
+    for line in text.split("\n"):
+        st = line.strip()
+        if not (st.startswith("|") and st.endswith("|") and _BR_RE.search(st)):
+            out.append(line)
+            continue
+        cells = [c.strip() for c in st[1:-1].split("|")]
+        parts = [[x.strip() for x in _BR_RE.split(c)] for c in cells]
+        ks = {len(p) for p in parts if len(p) > 1}
+        if len(ks) != 1 or sum(1 for p in parts if len(p) > 1) < 2:
+            out.append(line)
+            continue
+        k = ks.pop()
+        for j in range(k):
+            out.append("| " + " | ".join(p[j] if len(p) > 1 else p[0] for p in parts) + " |")
+    return "\n".join(out)
+
+
+def _unstack_br_tables(blocks: list) -> None:
+    """근거 블록 본문의 <br> 쌓인 표를 제자리에서 편다(머리줄은 그대로 — srcs와 짝 유지)."""
+    for j, b in enumerate(blocks):
+        head, sep, body = b.partition("\n")
+        if sep and "<br" in body.lower():
+            blocks[j] = head + sep + _unstack_br_rows(body)
+
+
+def _annex_after_parent(srcs: list, blocks: list, parent_of: dict) -> None:
+    """자동첨부 별표 블록을 그 별표를 인용한 조문 블록 바로 뒤로 옮긴다(제자리 수정, kurev2 전용 호출).
+
+    새 서버 단락은 창이 1,200자라 기본 근거 5개만으로 근거 상한(CTX_MAX_CHARS)이 찬다 → 맨 뒤에 붙인 별표가
+    _cap_blocks에서 통째로 빠졌다(2026-12-14 미리보기 실측: 국외 숙박비 질문에 여비규정 별표 5 누락 → '금액 확인 안 됨').
+    조문이 가리키는 표가 순위 낮은 참고 단락보다 먼저 상한 안에 들게 한다 — 밀리는 쪽은 순위 낮은 단락.
+    parent_of: id(별표 src) → (규정명, 제N조). 짝이 맞지 않으면(srcs·blocks 길이 다름) 아무것도 하지 않는다."""
+    if not parent_of or len(srcs) != len(blocks):
+        return
+    pairs = list(zip(srcs, blocks))
+    moving = [p for p in pairs if id(p[0]) in parent_of]
+    out = []
+    for s, b in pairs:
+        if id(s) in parent_of:
+            continue
+        out.append((s, b))
+        key = ((s.get("규정명") or "").strip(), _jo_key(s.get("조") or ""))
+        for p in [m for m in moving if parent_of[id(m[0])] == key]:
+            out.append(p)
+            moving.remove(p)
+    out.extend(moving)   # 인용 조문이 목록에 없으면 원래처럼 뒤에
+    srcs[:] = [s for s, _ in out]
+    blocks[:] = [b for _, b in out]
+
 # 하이브리드 추론 모델(qwen3/3.5)은 기본적으로 사고과정을 답 앞에 먼저 생성한다.
 # RAG에선 사고를 끄고 답만 받는다 — 스트리밍/후처리(두괄식·면책·출처) 안정.
 # ⚠ 세대별 제어가 다르다(실측): qwen3 = 시스템 '/no_think' 지시 / qwen3.5 = 요청 파라미터 think:false
@@ -575,6 +655,11 @@ def _calc_line_results(text: str, allowed_vals: set) -> set:
     return ok
 
 
+# 통합 지식(data05 정리 카드·대표 페이지)은 모델이 꿴 '담당자 확인 전' 자료 — 머리줄의 이 표지가 있으면 수치 허용집합에서
+# 뺀다: 카드에만 있는 금액·비율을 답에 단정하면 '수치 확인 필요'가 붙게(원문 근거로만 단정, docs/75 §17). kure_kb.KB_MARK와 같아야 한다.
+KB_UNVERIFIED_MARK = "담당자 확인 전"
+
+
 def _verification_context(context: str) -> str:
     """허용집합에 쓸 컨텍스트 — 표손상(P0-3) 마커가 붙은 블록은 제외(깨진 표의 값은 오결합 위험).
     리뷰 반영: 라인 스캔은 본문의 단독 '[별표 1]'/'[IMAGE]' 라인에 속아 제외가 풀림 —
@@ -583,6 +668,8 @@ def _verification_context(context: str) -> str:
     for block in (context or "").split("\n\n---\n\n"):
         head = block.split("\n", 1)[0]
         if TABLE_BROKEN_MARK in head:
+            continue
+        if head.startswith("[") and KB_UNVERIFIED_MARK in head:   # 통합 지식 정리 카드·안내(원문 아님, docs/75 §17)
             continue
         keep.append(block)
     return "\n\n---\n\n".join(keep)
@@ -782,7 +869,21 @@ def _ensure_journey_triggers() -> list:
     return _state["journey_trig"]
 
 
-def suggest_followups(question: str, srcs: list) -> list:
+def _deadline_entries() -> dict:
+    """index/deadlines.json의 {규정명: [기한 항목…]}(1회 캐시, 없으면 {})."""
+    if "deadline_entries" not in _state:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index", "deadlines.json")
+        d = {}
+        try:
+            if os.path.exists(p):
+                d = json.loads(open(p, encoding="utf-8").read()).get("deadlines", {}) or {}
+        except Exception:  # noqa: BLE001
+            d = {}
+        _state["deadline_entries"] = d
+    return _state["deadline_entries"]
+
+
+def suggest_followups(question: str, srcs: list, answer: str = "") -> list:
     """답변 뒤에 붙일 후속 제안(상한 3). 형태: {type: 'journey'|'ask', label, q?|journey?}.
     ⛔ 결재선 제안은 만들지 않는다(기존 '결재선을 알아볼까요?' 카드와 중복 — docs/26)."""
     try:
@@ -817,29 +918,26 @@ def suggest_followups(question: str, srcs: list) -> list:
                 seen.add(to)
                 break  # 후속 단계도 1개만
 
-        # ③ 기한 — 인용 규정이 기한 보유(deadlines.json) + 아직 기한을 안 물었을 때
+        # ③ 기한 — 근거 **조문**에 기한 항목(deadlines.json)이 있고 + 아직 기한을 안 물었고 + 답이 그 기한을 말하지 않았을 때.
+        #    ⛔ 규정 단위 질문("복무규정에서 제출·정산 기한은?")은 만들지 않는다 — 실측(2026-12-14, 3199): 연차 답변 뒤
+        #    이 칩을 누르자 무엇의 기한인지 모르는 질문이 되어 '규정에 없습니다' 답이 나왔다. 조문·의무를 집어 묻는다.
         if not re.search(r"기한|언제까지|며칠\s*이내", q):
-            try:
-                dl = _ensure_deadlines() if "_ensure_deadlines" in globals() else None
-            except Exception:  # noqa: BLE001
-                dl = None
-            if dl is None:
-                # deadlines 인덱스 직접 로드(1회 캐시)
-                if "deadline_regs" not in _state:
-                    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index", "deadlines.json")
-                    regs = set()
-                    try:
-                        if os.path.exists(p):
-                            regs = set(json.loads(open(p, encoding="utf-8").read()).get("deadlines", {}).keys())
-                    except Exception:  # noqa: BLE001
-                        pass
-                    _state["deadline_regs"] = regs
-                dl = _state["deadline_regs"]
-            cited = {(s.get("규정명") or "").strip() for s in (srcs or [])}
-            hit = next((r for r in cited if r in dl), None)
-            if hit:
-                out.append({"type": "ask", "q": f"{hit}에서 제출·정산 기한은 언제까지인가요?",
-                            "label": "⏱ 관련 기한 확인"})
+            dl = _deadline_entries()
+            done = re.sub(r"\s+", "", answer or "")
+            pick = None
+            for s_ in srcs or []:
+                reg, art = (s_.get("규정명") or "").strip(), re.sub(r"\s+", "", s_.get("조") or "")
+                ents = [e for e in dl.get(reg, []) if re.sub(r"\s+", "", e.get("조") or "") == art and art]
+                ents = [e for e in ents if f"{e.get('n')}{e.get('unit')}" not in done]   # 답이 이미 말한 기한은 빼고
+                ents.sort(key=lambda e: not e.get("의무"))                               # 의무(제출·신청…)가 있는 항목 먼저
+                if ents:
+                    pick = (reg, s_.get("조"), ents[0])
+                    break
+            if pick:
+                reg, art, e = pick
+                what = f"{e['의무']} 기한" if e.get("의무") else "기한"
+                out.append({"type": "ask", "q": f"{reg} {art}의 {what}은 언제까지인가요?",
+                            "label": f"⏱ {art} {what} 확인"})
 
         return out[:FOLLOWUP_MAX]
     except Exception:  # noqa: BLE001 — 제안 실패는 무제안(답변 불변)
@@ -1837,7 +1935,10 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
         try:
             import kure_provider as _kp
             kure = _kp.search(query, k)
-            use_hybrid = use_rerank = False
+            # 새 data05(adminkb)는 낱말 맞추기(BM25)뿐이다 — KURE_RERANK=1이면 그 후보를 로컬 리랭커로 다시 줄 세운다
+            # (밀집 안전석 = data05 순위 상위 보호, 기본 off — docs/75 §16)
+            use_hybrid = False
+            use_rerank = use_rerank and _kp.RERANK
         except Exception as e:  # noqa: BLE001 — data05 장애가 답변을 막지 않게(메시지엔 상태·사유만)
             kind = getattr(e, "kind", "") or "error"
             kure, kure_fallback = None, kind
@@ -1960,7 +2061,7 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
             sysname = ((s.get("규정명") or "").split(" · ")[0]).strip()
             sys_label = f" (소속 시스템: {sysname})" if sysname else " (시스템)"
         # 운영 통계 문서(docs/39: 분류 9000_대외업무 등) — 수치가 규정 값으로 오인되지 않게 라벨(규칙 11)
-        elif (s.get("분류") or "").endswith("대외업무") or s.get("kure_doc_type") == "업무가이드(대외업무)":
+        elif (s.get("분류") or "").endswith("대외업무") or s.get("kure_doc_type") in ("업무가이드(대외업무)", "대외업무"):
             sys_label = " (운영 통계 — 규정 아님, 3개년 관측치)"
         if kure is not None:
             sys_label += _kp.label_extra(m)   # 내부기준·현행 확인필요·초안·번역 표지(legacy는 '')
@@ -1974,6 +2075,7 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
             print(f"⚠ 조문 효력 오버레이 실패(무시): {e}")
 
     # 그래프 1홉 확장: 회수된 조문을 인용하는 별표(표)를 자동 동반(여비 별표2 등 금액표 회수 누락 보완).
+    annex_parent = {}   # id(별표 src) → 인용 조문 (규정명, 제N조) — kurev2에서 상한 전에 조문 뒤로 옮길 때 쓴다
     if GRAPH_EXPAND and chosen:
         try:
             idx, bmap = _ensure_byeol_index()
@@ -1999,6 +2101,7 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
                     if dup_tags is not None:
                         dup_tags.add(s2["tag"])
                     s2["graph_expand"] = True  # UI/평가에서 '자동첨부 별표' 식별
+                    annex_parent[id(s2)] = key
                     srcs.append(s2)
                     blocks.append(f"[{s2['tag']} · 관련 별표(자동첨부)]\n{d2}")
         except Exception as e:  # noqa: BLE001 — 확장 실패는 기본 회수로 우아하게 강등
@@ -2380,6 +2483,20 @@ def retrieve(query: str, k: int = TOPK, hybrid: bool = None, rerank: bool = None
 
     # ctx 8K 초과(→Ollama 400) 방지: 순위순 예산 상한 + 근거 목록 동기화(정직성) —
     # 컨텍스트에서 빠진 블록의 출처는 목록에서도 제외, 절단된 마지막 블록은 '절단' 마커.
+    # kurev2: 새 서버 단락은 길어 뒤에 붙인 별표가 상한에 밀린다 → 인용 조문마다 질문과 가장 맞는 별표 하나만 그 조문 바로 뒤로
+    # (legacy는 순서 그대로). 리랭커가 꺼져 있으면 고를 수 없어 옮기지 않는다 — 고르는 규칙은 _annex_promote_pick.
+    if kure is not None and annex_parent and rscore and len(srcs) == len(blocks):
+        try:
+            att = [(sv, bv) for sv, bv in zip(srcs, blocks) if id(sv) in annex_parent]
+            sc = _reranker().predict([(query, bv.split("\n", 1)[-1][:2000]) for _, bv in att])
+            score_of = {}
+            for (sv, _), v in zip(att, sc):
+                sv["rerank"] = round(float(v), 4)
+                score_of[id(sv)] = float(v)
+            _annex_after_parent(srcs, blocks, _annex_promote_pick(srcs, annex_parent, score_of))
+        except Exception as e:  # noqa: BLE001 — 재배치 실패는 원래 순서로
+            print(f"⚠ 자동첨부 별표 재배치 실패(무시): {e}")
+    _unstack_br_tables(blocks)   # <br> 쌓인 표 → 값 하나씩 줄(§16-9, 예산 계산 전에)
     blocks, truncated_last = _cap_blocks(blocks)
     if len(srcs) > len(blocks):
         srcs[:] = srcs[: len(blocks)]
