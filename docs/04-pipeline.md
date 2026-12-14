@@ -1,9 +1,12 @@
 # 04 · 데이터 파이프라인
 
-> 4개 섹션 코퍼스(규정·가이드·용어·사내 시스템)가 [LLM] RAG 채팅 답변으로 흐르기까지의 변환·교차링크·임베딩 스크립트.
+> 코퍼스(규정·가이드·용어·사내 시스템 등)가 [LLM] RAG 채팅 답변으로 흐르기까지의 변환·교차링크·임베딩 스크립트.
 > 변환(01·01c·01d·01f) → 교차링크(01e·01g·01b) → 청킹·임베딩(02) → 질의(03) / RAG API(04). 각 절은 목적·입출력·CLI·핵심 로직·튜닝·한계로 구성한다.
 
 이 문서는 `tools/`의 01~04 스크립트를 실행·운영하는 개발자/운영자를 위한 상세 레퍼런스다. 설계 배경은 [02-architecture.md](02-architecture.md), 콘텐츠 모델은 [03-content-model.md](03-content-model.md), RAG 검색 설계는 [05-rag-design.md](05-rag-design.md)를 참고한다.
+
+> [!note] 2026-12-14 현재
+> 코퍼스 = **6섹션 599문서**(규정 원문 111 · 연구행정 가이드 76 · 용어집 307 · 사내 시스템 68 · 대외업무 15 · 상위 법령(참고) 22 — 2026-12-14 운영 빌드 실측). 운영 검색 후보는 v1.16.0부터 **data05 지식 서버(adminkb) REST**가 내므로, 이 문서의 02 → Chroma `kei_regs` 색인은 장애 시 강등 경로·테스트 API(9000)의 기본 검색으로 쓰인다([05-rag-design.md](05-rag-design.md) 머리 메모, [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §16). 아래 '현재 상태(2026-07-16)'는 그 시점 기록이다.
 
 > [!note] 현재 상태 (2026-07-16)
 > 코퍼스는 **5개 섹션(50_대외업무 신설) 374문서**로 확장됐다(규정집 111 · 연구행정 가이드 65 · **용어집 119**(`01h_defs_to_terms` 규정 정의 추출 +31, docs/49) · **사내 시스템 65**(PMS 상세가이드 11노트 포함, docs/04 §PMS 심화) · 대외업무 14, 2026-07-20 실측). 임베딩 청크는 **5,542개**(용어집 확충 + 별지 MD 복원 179건 반영 재색인, docs/49·50). 사내 시스템은 **7개 시스템**(ERP·통합정보시스템(EIP)·연구관리시스템(PMS)·웹메일·그룹웨어·웹디스크·전자도서관). P1 변환 완료(규정 111, 가이드 PDF/PPTX 포함, 시스템·용어 자동초안), 교차링크(01e·01g·01b) 완료, P2 임베딩 완료(별표/별지 1급 청크 분리·긴 조문 하위청킹 반영), P3 검색·API 완료. **답변 생성**은 격리 Ollama v0.31.1(Qwen3.5-9B GGUF Q4_K_M)로 동작하며 SSE 스트리밍·멀티턴까지 구현됐다. 변환·생성물은 검수 전까지 프론트매터 `검수상태: 미검수`를 유지한다(전부 미검수). 실측 수치는 문서 맨 끝 [실측 결과(2026-07-06)](#-실측-결과-2026-07-06) 참고.
@@ -463,7 +466,7 @@ LLM은 일반 instruct 모델을 **격리 Ollama v0.31.1**(127.0.0.1:11436, Open
 소스: [`../tools/04_rag_api.py`](../tools/04_rag_api.py)
 
 ### 목적
-03의 RAG를 한 프로세스 백엔드 **`kei-rag-api`(127.0.0.1:9000)**로 노출한다. 두 표면을 제공한다 — **무상태 OpenAI 호환 `/v1/*`**(Open WebUI 등 외부 클라이언트용)과 **`/app/*`**(자체 웹앱 `web/`의 인증·멀티턴 채팅·메시지별 근거). 제N조/헤딩 검색·근거 주입·`[규정명 제N조]` 출처 강제는 이 서버가 담당한다(설계 근거 [ADR 0003](adr/0003-controlled-rag-api.md)).
+03의 RAG를 한 프로세스 백엔드 **`kei-rag-api`(운영 127.0.0.1:9001 · 테스트 `kei-rag-api-test` 9000 — 2026-10-08~)**로 노출한다. 두 표면을 제공한다 — **무상태 OpenAI 호환 `/v1/*`**(Open WebUI 등 외부 클라이언트용)과 **`/app/*`**(자체 웹앱 `web/`의 인증·멀티턴 채팅·메시지별 근거). 제N조/헤딩 검색·근거 주입·`[규정명 제N조]` 출처 강제는 이 서버가 담당한다(설계 근거 [ADR 0003](adr/0003-controlled-rag-api.md)).
 
 > [!note] 백엔드 3분리
 > 진입점 `04_rag_api`는 두 모듈을 합친다. **`rag_core`**(검색·생성 공용: backend/retrieve/answer/answer_stream)와 **`app_api`**(SQLModel+bcrypt/PyJWT 인증 + 채팅 `/app`). `04_rag_api`가 OpenAI 호환 `/v1/*` + `/app/*` include + `init_db`를 묶는다.
@@ -485,7 +488,7 @@ LLM은 일반 instruct 모델을 **격리 Ollama v0.31.1**(127.0.0.1:11436, Open
 | POST | `/v1/chat/completions` | **무상태**: 마지막 user 메시지로 검색 → 근거 주입 → LLM → 응답(Open WebUI용) |
 | POST | `/app/*` | **인증·멀티턴**: 세션 기반 채팅, 메시지별 근거 저장, SSE 스트리밍 |
 
-백엔드(임베딩 `KURE-v1`·Chroma `kei_regs`·Ollama 클라이언트)는 **지연 로딩**이라 `/v1/models` 같은 모델 등록 요청에는 즉시 응답한다. `retrieve(query, k=5)`가 03과 동일하게 `[규정명 제N조]`(가이드·시스템·용어는 `[제목/용어]`) 블록 컨텍스트를 만든다. 환경변수 `CHROMA_DIR / RAG_COLLECTION / EMBED_MODEL / LLM_BASE / LLM_MODEL / RAG_MODEL_ID / RAG_TOPK`로 설정을 오버라이드한다.
+백엔드(임베딩 `KURE-v1`·Chroma `kei_regs`·Ollama 클라이언트)는 **지연 로딩**이라 `/v1/models` 같은 모델 등록 요청에는 즉시 응답한다. `retrieve(query, k=5)`가 03과 동일하게 `[규정명 제N조]`(가이드·시스템·용어는 `[제목/용어]`) 블록 컨텍스트를 만든다. 환경변수 `CHROMA_DIR / RAG_COLLECTION / EMBED_MODEL / LLM_BASE / LLM_MODEL / RAG_MODEL_ID / RAG_TOPK`로 설정을 오버라이드한다. `RAG_SEARCH_PROVIDER=kurev2`(운영, 2026-12-14~)면 `retrieve`의 후보 단계만 data05 지식 서버 REST로 바뀌고 나머지는 같은 코드다([docs/75](75-data05-KURE-v2-검색제공자.md) §1·§16).
 
 - `rag_core`의 `answer`/`answer_stream`이 검색→근거 주입→LLM 호출을 담당한다. **스트리밍은 SSE(`meta`→`delta`→`done`)** 로 구현됐다(`meta`로 회수 근거 먼저 전달, `delta`로 토큰, `done`으로 종료).
 - 응답에 회수 근거(출처 목록)를 포함. **LLM 미연결이어도 근거는 반환**해 운영자가 원인을 파악할 수 있게 그레이스풀하게 동작한다.
@@ -495,15 +498,16 @@ LLM은 일반 instruct 모델을 **격리 Ollama v0.31.1**(127.0.0.1:11436, Open
 ### 실행 · 등록
 
 ```bash
-# 단일 프로세스 백엔드(127.0.0.1:9000)
-uvicorn 04_rag_api:app --host 127.0.0.1 --port 9000
+# 단일 프로세스 백엔드 — 상시 구동은 PM2(deploy/ecosystem.{prod,test}.config.js, 06 배포 §4.1)
+# ⚠ 9000(테스트)·9001(운영)은 상시 프로세스가 쓴다 — 단발 실행은 빈 포트로
+uvicorn 04_rag_api:app --host 127.0.0.1 --port <빈 포트>
 ```
 
-자체 웹앱(`web/`)은 같은 오리진 리버스 프록시(`/api/rag/*`·`/api/app/*` → `127.0.0.1:9000`)로 붙으므로 RAG API를 LAN에 노출하지 않는다. 외부 OpenAI 호환 클라이언트(Open WebUI 등)를 붙일 때만 `/v1`을 노출한다.
+자체 웹앱(`web/`)은 같은 오리진 리버스 프록시(`/api/rag/*`·`/api/app/*` → `127.0.0.1:RAG_PORT`, 운영 9001)로 붙으므로 RAG API를 LAN에 노출하지 않는다. 외부 OpenAI 호환 클라이언트(Open WebUI 등)를 붙일 때만 `/v1`을 노출한다.
 
 | 항목 | 값 |
 |---|---|
-| Base URL(`/v1` 클라이언트) | `http://<서버실제IP>:9000/v1` |
+| Base URL(`/v1` 클라이언트) | `http://<서버실제IP>:<API 포트>/v1` |
 | API Key | `EMPTY` |
 
 > [!warning] Docker 클라이언트는 localhost 금지
@@ -613,9 +617,10 @@ python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma
 python tools/03_rag_query.py --db tools/chroma --q "<질문>" --retrieve-only
 
 # 4) RAG API 기동 (web/ 리버스 프록시 대상 + OpenAI 호환 /v1)
-cd tools && uvicorn 04_rag_api:app --host 127.0.0.1 --port 9000
+#   상시 구동은 PM2 — 운영 kei-rag-api 9001 · 테스트 kei-rag-api-test 9000(06 배포 §4.1). 단발 실행은 빈 포트로:
+cd tools && uvicorn 04_rag_api:app --host 127.0.0.1 --port <빈 포트>
 #   → 답변 생성: 격리 Ollama v0.31.1(127.0.0.1:11436, Qwen3.5-9B GGUF Q4_K_M) 필요
-#   → 외부 OpenAI 호환 클라이언트: Base URL = http://<서버실제IP>:9000/v1 , API Key = EMPTY
+#   → 외부 OpenAI 호환 클라이언트: Base URL = http://<서버실제IP>:<API 포트>/v1 , API Key = EMPTY
 ```
 
 > [!warning] torch CUDA 휠 주의
@@ -631,7 +636,7 @@ cd tools && uvicorn 04_rag_api:app --host 127.0.0.1 --port 9000
 
 ## 📊 실측 결과 (2026-07-06)
 
-> 이 절은 **2026-07-06 시점 스냅샷**이다. 최신 수치(5개 섹션 363문서 · 4,830 청크)는 문서 맨 위 '현재 상태 (2026-07-16)' 노트가 정본이다.
+> 이 절은 **2026-07-06 시점 스냅샷**이다. 최신 수치는 문서 맨 위 메모(2026-12-14 현재)를 본다.
 
 > [!note] 실측 환경
 > 서버(data05lx): GPU Quadro RTX 6000 24GB×2(총 48GB, 단일 통합 메모리 아님; 공유·변동적이라 배치 전 `nvidia-smi` 확인), 드라이버 R535 / CUDA 12.2, Python 3.13, torch 2.6.0+cu124. 코퍼스 **4개 섹션 293문서**(규정집 111 · 연구행정 가이드 65 · 용어집 84 · 사내 시스템 33). 답변 생성은 격리 Ollama v0.31.1(Qwen3.5-9B GGUF Q4_K_M).
@@ -705,4 +710,4 @@ cd tools && uvicorn 04_rag_api:app --host 127.0.0.1 --port 9000
 
 ---
 
-최종 수정: 2026-07-16
+최종 수정: 2026-12-14 (코퍼스 수치·data05 검색·API 포트 반영)

@@ -1,7 +1,13 @@
 # 05 · RAG 설계 — 검색 · 프롬프트 · 가드레일 · 평가
 
-> [LLM] 통합 채팅(Next.js + TDS 앱) + Ollama 화면이 "이 업무 어떻게 처리하지?"에 **사내 규정 근거**로 답하기 위한 검색·생성 파이프라인 설계.
+> [LLM] 통합 채팅(Next.js 앱 `web/`) + Ollama 화면이 "이 업무 어떻게 처리하지?"에 **사내 규정 근거**로 답하기 위한 검색·생성 파이프라인 설계.
 > 핵심 원칙: 그림이 아니라 **텍스트 + 임베딩 검색**으로 답하고, 모든 답변 끝에 `[규정명 제N조]` 출처와 면책 문구를 강제한다.
+
+> [!note] 2026-12-14 현재(v1.16.0) — 이 문서의 검색 그림은 legacy 경로다
+> - **운영 검색**: `RAG_SEARCH_PROVIDER=kurev2` → 사내 data05 지식 서버(adminkb)에 REST 검색(`/v1/search` 근거층·참고층 2회, 전문 `/v1/unit`) → 후보를 로컬 리랭커로 재정렬(`KURE_RERANK=1`). 실패하면 아래 Chroma(KURE-v1 밀집 + 리랭커) 경로로 강등하고 `/health`에 표시한다. 테스트 API(9000)는 코드 기본값 legacy.
+> - 후보 단계 뒤(삭제 조문 강등·자동첨부·컨텍스트 상한·수치/귀속 게이트·출처 링크)와 §5 가드레일은 제공자와 무관하게 같은 코드다 — 상세·되돌리기는 [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §1·§16.
+> - **운영 채팅**은 에이전트 경로(플래그 `agent_chat`, 1차 근거 → 점검 → 최종 답변 → 검증 턴)다 — [74-에이전트-답변.md](74-에이전트-답변.md).
+> - 운영 API는 `127.0.0.1:9001`(PM2 `kei-rag-api`), 테스트는 `9000`(`kei-rag-api-test`) — 서버 역할은 [06-deployment.md](06-deployment.md) §2.
 
 이 문서는 RAG의 네 축 — **검색(retrieval)**, **프롬프트(prompt)**, **가드레일(guardrail)**, **평가(eval)** — 를 정의한다. 콘텐츠 모델·청킹 규칙은 [03-content-model.md](03-content-model.md)·[04-pipeline.md](04-pipeline.md)에서, 전체 아키텍처는 [02-architecture.md](02-architecture.md)에서 다룬다. 검색·생성 품질을 끌어올린 운영 작업(리랭커·멀티턴 재작성·ERP 연결·면책 보장 등)의 **before/after 지표**는 [12-품질강화.md](12-품질강화.md)에 정리돼 있고, 본 문서는 그 설계 의도를 다룬다.
 
@@ -31,8 +37,8 @@ flowchart LR
 |------|------|------|
 | 변환·청킹·임베딩 | 오프라인 파이프라인 | [`../tools/01_hwp_to_md.py`](../tools/01_hwp_to_md.py) → [`../tools/02_chunk_and_embed.py`](../tools/02_chunk_and_embed.py) |
 | CLI 질의(개발·디버그) | 단발 스크립트 | [`../tools/03_rag_query.py`](../tools/03_rag_query.py) |
-| 통제형 RAG API(운영) | OpenAI 호환 + `/app` 채팅 API 서버, PM2 `kei-rag-api`(`127.0.0.1:9000`) | [`../tools/04_rag_api.py`](../tools/04_rag_api.py)(진입점) · [`../tools/rag_core.py`](../tools/rag_core.py)(검색·생성 코어) · [`../tools/app_api.py`](../tools/app_api.py)(인증·채팅) |
-| 채팅 UI | Next.js + TDS 앱에 통합(`/` LLM, 같은 오리진 프록시 — 무상태 `/api/rag/chat` + 영속 `/api/app/*`) | [06-deployment.md](06-deployment.md) |
+| 통제형 RAG API(운영) | OpenAI 호환 + `/app` 채팅 API 서버, PM2 `kei-rag-api`(운영 `127.0.0.1:9001` · 테스트 `kei-rag-api-test` 9000) | [`../tools/04_rag_api.py`](../tools/04_rag_api.py)(진입점) · [`../tools/rag_core.py`](../tools/rag_core.py)(검색·생성 코어) · [`../tools/app_api.py`](../tools/app_api.py)(인증·채팅) |
+| 채팅 UI | Next.js 앱(`web/`)에 통합(`/` LLM, 같은 오리진 프록시 — 무상태 `/api/rag/chat` + 영속 `/api/app/*`) | [06-deployment.md](06-deployment.md) |
 
 ---
 
@@ -304,19 +310,19 @@ RAG 답변은 **항상** 끝에 `[규정명 제N조]` 형식으로 사용한 출
 
 검색·근거주입·출처·가드레일 통제는 우리가 직접 쥐어야 한다(제N조 단위 검색, 근거 주입, `[규정명 제N조]` 출처 강제). 그래서 이 통제 책임을 전부 `04_rag_api.py`에 둔다.
 
-채팅 UI는 별도 Open WebUI가 아니라 **우리 Next.js 14 + Toss Design System 앱에 통합**했다. 커스텀 채팅 UI(`/` LLM)이 같은 오리진 `/api/rag/chat`로 우리 RAG API를 호출한다. 이유는 ① **디자인 통일**(TDS) ② 채팅·그래프·문서 드로어를 **한 화면**으로 통합이다. Open WebUI는 브랜딩 보호 라이선스 이슈가 있어 기본 채택하지 않고, **같은 RAG API를 쓰는 선택적 관리자 폴백**으로만 남긴다(향후 스트리밍 UI 프리미티브로 assistant-ui를 검토 중). 역할 분담은 다음과 같다.
+채팅 UI는 별도 Open WebUI가 아니라 **우리 Next.js 14 앱(`web/`)에 통합**했다. 커스텀 채팅 UI(`/` LLM)이 같은 오리진 `/api/rag/chat`로 우리 RAG API를 호출한다. 이유는 ① **디자인 통일**(당시 TDS → 2026-07 KRDS 토큰 → 2026-12-14 v4 회색, docs/37·docs/76) ② 채팅·그래프·문서 드로어를 **한 화면**으로 통합이다. Open WebUI는 브랜딩 보호 라이선스 이슈가 있어 기본 채택하지 않고, **같은 RAG API를 쓰는 선택적 관리자 폴백**으로만 남긴다(향후 스트리밍 UI 프리미티브로 assistant-ui를 검토 중). 역할 분담은 다음과 같다.
 
 | 책임 | 담당 |
 |------|------|
-| 채팅 UI · 근거 조문 패널 · 문서 드로어 | Next.js + TDS 앱(`/` LLM) |
+| 채팅 UI · 근거 조문 패널 · 문서 드로어 | Next.js 앱(`web/`, `/` LLM) |
 | 제N조 단위 검색 · 근거 주입 · `[규정명 제N조]` 출처 강제 · 가드레일 · `x_sources` 구조화 출처 | `04_rag_api.py` |
 
 ```mermaid
 sequenceDiagram
   participant U as 사용자
-  participant W as Next+TDS 앱<br/>(/ LLM, /api/rag/chat 프록시)
-  participant A as 04_rag_api<br/>(127.0.0.1:9000, PM2 kei-rag-api)
-  participant C as Chroma kei_regs
+  participant W as Next 앱 web/<br/>(/ LLM, /api/rag/chat 프록시)
+  participant A as 04_rag_api<br/>(운영 127.0.0.1:9001, PM2 kei-rag-api)
+  participant C as Chroma kei_regs<br/>(운영은 data05 지식 서버 — 머리 메모)
   participant V as Ollama v0.31.1<br/>Qwen3.5-9B GGUF Q4_K_M
   U->>W: 질문
   W->>A: POST /api/rag/chat → /v1/chat/completions
@@ -347,13 +353,13 @@ sequenceDiagram
 실행과 운영:
 
 ```bash
-# PM2로 상시 구동(프로세스명 kei-rag-api, uvicorn, 127.0.0.1:9000 로컬 전용)
-# Ollama 연결 env는 tools/ecosystem.config.js에 정의
-pm2 start tools/ecosystem.config.js   # 이후 pm2 save 완료
+# PM2로 상시 구동(운영 kei-rag-api 127.0.0.1:9001 · 테스트 kei-rag-api-test 9000, 로컬 전용)
+# Ollama·검색 제공자 env는 deploy/ecosystem.prod.config.js(운영)·ecosystem.test.config.js(테스트)가 정본
+# (옛 tools/ecosystem.config.js는 2026-10-08부터 기동을 막는 스텁 — 기동 커맨드는 각 설정 파일 머리말·06 배포 §4.1)
 ```
 
 > [!note] 같은 오리진 프록시 — RAG API는 LAN 비노출
-> RAG API는 `127.0.0.1:9000`에만 바인딩되어 LAN에 직접 노출되지 않는다. 프론트(Next 앱, PM2 `kei-guide`)가 `/api/rag/*`를 `127.0.0.1:9000`으로 리버스 프록시하므로 **같은 오리진**이라 CORS도 불필요하다. 선택적 폴백인 Open WebUI(Docker)에서 붙일 경우에만 Base URL에 **서버 실제 IP**를 써야 한다(`http://<서버실제IP>:9000/v1`, API Key=`EMPTY`; Docker 네트워크 특성상 `localhost`/`host.docker.internal`은 컨테이너 안에서 다른 곳을 가리킴).
+> RAG API는 `127.0.0.1`(운영 9001)에만 바인딩되어 LAN에 직접 노출되지 않는다. 프론트(Next 앱, PM2 `kei-guide`)가 `/api/rag/*`를 `127.0.0.1:RAG_PORT`(운영 9001)로 리버스 프록시하므로 **같은 오리진**이라 CORS도 불필요하다. 선택적 폴백인 Open WebUI(Docker)에서 붙일 경우에만 Base URL에 **서버 실제 IP**를 써야 한다(`http://<서버실제IP>:<API 포트>/v1`, API Key=`EMPTY`; Docker 네트워크 특성상 `localhost`/`host.docker.internal`은 컨테이너 안에서 다른 곳을 가리킴).
 
 > [!note] 생성 단계 가동 중 — Ollama(Q4) 엔드투엔드 검증
 > 검색·근거주입·`x_sources`/`x_retrieved` 출처 반환은 물론 **실제 답변 생성까지 가동·검증됐다.** 현재 생성 LLM은 **격리 Ollama v0.31.1**(OpenAI 호환, `127.0.0.1:11436/v1`, PM2 `kei-ollama-v031`, ctx 8K)로 **Qwen3.5-9B GGUF Q4_K_M**(unsloth, 약 5.7GB, apache-2.0)를 띄워 사용하며, keep_alive=-1로 GPU에 상주하고 GPU0이 비어 있어 상주에 여유가 있다. 한국어 답변을 엔드투엔드로 확인했다(예: "법인카드로 주말에 비품 사도 되나요?" → `법인카드관리및사용규칙 제4조` 근거 답변). Qwen3.5-9B Q4_K_M(약 5.7GB)은 RTX 6000 단일 24GB에 넉넉히 올라가고, NVIDIA 드라이버 535라 격리 Ollama v0.31.1은 CUDA 대신 Vulkan으로 GPU를 쓴다(550+ 업그레이드 시 자동 CUDA 전환). vLLM은 채택하지 않는다(공유 Ollama `11434`는 qwen3_5 미지원이라 미사용 — 건드리지 않는다). 운영 정답성·출처 정확도·거부율은 §8 지표로 본측정 예정이다.
@@ -364,7 +370,7 @@ pm2 start tools/ecosystem.config.js   # 이후 pm2 save 완료
 
 ## 7b. 로그인 · 채팅기록 · 멀티턴 · 메시지별 근거
 
-LLM은 여전히 **Next.js + TDS 앱에 통합**(별도 Open WebUI 아님)이지만, 무상태 한 방 질의를 넘어 **로그인/회원가입 · 채팅기록 영속 · 멀티턴 기억 · 답변(메시지)별 근거 저장**을 추가했다. 핵심 원칙은 그대로다 — **사실 근거는 매 턴 새로 검색한 `[근거]`에서만** 가져오고, 이전 대화는 *맥락*으로만 재생(replay)한다. 즉 멀티턴이 가드레일(§5)을 약화시키지 않는다.
+LLM은 여전히 **Next.js 앱(`web/`)에 통합**(별도 Open WebUI 아님)이지만, 무상태 한 방 질의를 넘어 **로그인/회원가입 · 채팅기록 영속 · 멀티턴 기억 · 답변(메시지)별 근거 저장**을 추가했다. 핵심 원칙은 그대로다 — **사실 근거는 매 턴 새로 검색한 `[근거]`에서만** 가져오고, 이전 대화는 *맥락*으로만 재생(replay)한다. 즉 멀티턴이 가드레일(§5)을 약화시키지 않는다.
 
 ### 7b.1 백엔드 3분리(한 PM2 프로세스 `kei-rag-api`)
 
@@ -374,7 +380,7 @@ LLM은 여전히 **Next.js + TDS 앱에 통합**(별도 Open WebUI 아님)이지
 |------|------|
 | [`../tools/rag_core.py`](../tools/rag_core.py) | 검색·생성 공용 코어. `backend()`(임베딩/Chroma/LLM 클라이언트 1회 로드), `retrieve(query) -> (근거컨텍스트, 구조화출처)`, `answer(question, context, history) -> 문자열` |
 | [`../tools/app_api.py`](../tools/app_api.py) | SQLModel 모델 + bcrypt/PyJWT 인증 + 채팅 라우터(`prefix=/app`) + `init_db()` |
-| [`../tools/04_rag_api.py`](../tools/04_rag_api.py) | 진입점. OpenAI 호환 `/v1/*`·`/health` + `app_api` 라우터(`/app/*`) include + `init_db()`. `uvicorn 04_rag_api:app`(`127.0.0.1:9000`) |
+| [`../tools/04_rag_api.py`](../tools/04_rag_api.py) | 진입점. OpenAI 호환 `/v1/*`·`/health` + `app_api` 라우터(`/app/*`) include + `init_db()`. `uvicorn 04_rag_api:app`(운영 `127.0.0.1:9001` · 테스트 9000) |
 
 `03`·`04`의 OpenAI 호환 경로와 `/app` 채팅 경로가 **같은 `rag_core`** 를 쓰므로 검색·청킹·가드레일은 한 곳에 남고 변하지 않는다.
 
@@ -420,9 +426,9 @@ text = answer(question, context, history)      # history는 맥락 재생용(근
 ```mermaid
 sequenceDiagram
   participant U as 사용자
-  participant W as Next+TDS 앱<br/>(/api/app/* 프록시)
+  participant W as Next 앱 web/<br/>(/api/app/* 프록시)
   participant A as app_api(/app)<br/>+ rag_core
-  participant C as Chroma kei_regs
+  participant C as Chroma kei_regs<br/>(운영은 data05 지식 서버)
   participant V as Ollama LLM
   participant D as SQLite app.db
   U->>W: 질문(인증 쿠키)
@@ -446,7 +452,7 @@ sequenceDiagram
 
 ### 7b.6 프록시 · 쿠키 · 보안
 
-- [`../web/server.js`](../web/server.js): 기존 무상태 `/api/rag/chat` + 신규 `/api/app/*` → `/app/*` 프록시. RAG/LLM API는 `127.0.0.1:9000` 전용 유지(LAN 비노출), 같은 오리진이라 CORS 의존 안 함.
+- [`../web/server.js`](../web/server.js): 기존 무상태 `/api/rag/chat` + 신규 `/api/app/*` → `/app/*` 프록시. RAG/LLM API는 `127.0.0.1` 전용 유지(운영 9001, LAN 비노출), 같은 오리진이라 CORS 의존 안 함.
 - 쿠키: `httponly` + `samesite=lax` + `secure=False`(내부망 HTTP). Cloudflare ZT/HTTPS 도입 시 `secure=True` 권장. ZT 식별자(`Cf-Access-Authenticated-User-Email`)는 향후 옵션(LAN 직접접속 dev는 비밀번호 로그인 유지).
 
 > [!warning] 영속 파일은 커밋 금지 · 백업 대상
@@ -542,4 +548,4 @@ flowchart TD
 
 ---
 
-최종 수정: 2026-06-21
+최종 수정: 2026-12-14 (머리 메모 — data05 검색·에이전트 경로·API 포트, TDS 표기 정리)

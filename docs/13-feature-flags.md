@@ -65,6 +65,8 @@
   - **레거시 동결(.legacy-v1)·git 태그는 유지** — 플래그가 못 막는 '심층 롤백'(아키텍처 통째 회귀)의 안전망으로만.
 - 즉 포트(3102…)를 새로 안 열어도 됨. 운영 포트는 3100/3101 둘로 충분.
 
+> 2026-12-14 현재: 위 '지금'은 2026-07 기록이다. 2026-10-08 역할 교체 뒤 운영 = web 3101 / RAG API 9001(작업 트리 `kei-dev-0703`, main), 테스트 = API 9000(`/KEIAdminSuperv`, 웹 3102는 평소 꺼 둠), 3100 = 예전 화면 운영본(같은 9001 실데이터) — [06-deployment.md](06-deployment.md) §2, [60](60-브랜치-커밋-버전-규칙.md) §6·§7. 플래그 운영 원칙(같은 코드·환경별 값)은 그대로다.
+
 ## 7. 거버넌스 (KEI = 행정·감사 영역이라 특히 중요)
 - **감사로그·권한 필수**: 누가 언제 무엇을 켰는지 기록(`flag_audit`), 토글은 관리자만. (동적 토글의 기본 안전장치.)
 - **플래그 부채(flag debt) 방지**: 생성 시 **만료일·소유자** 지정 → 100% 도달(또는 폐기) 시 **즉시 제거**(기능 PR에 정리 포함).
@@ -88,7 +90,9 @@ SaaS는 금지(데이터 외부), OSS 서비스(Unleash 등)는 소규모엔 과
 프론트 `web/lib/flags.tsx`(`useFlag`/`useFlags`), 관리자 페이지 `web/pages/admin.tsx`(`/admin`).
 **졸업(상시 적용) 이력**: `cite_highlight`·`graph_split` — 2026-07-09 만료 규율 집행(v1 스펙 ⑦): dev 검증 완료로 플래그 제거·기능 상시화. /admin에 만료 임박(D-14, 노랑)·초과(빨강) 배지 + 서버 기동 시 경고 로그가 규율을 강제한다.
 
-현재 등록된 플래그(`FLAG_REGISTRY`): `changelog`(새로워진 점 — 상단 배너·`/changelog`·푸터 링크, docs/32; demo_banner 예시 플래그를 대체) · `graph_expand_regs`(규정↔규정 1홉 근거 확장) · `graph_expand_actions`(행위 흐름 1홉 — 신청→정산·결과보고·기안 자동첨부) · `source_type_badges`(채팅 근거 출처 성격 배지 📜규정 공식 / 📘가이드 참고 / 🔗자동첨부 — 그래프 확장으로 딸려온 근거 구분) · `content_search`(둘러보기 원문 내용 전문검색 + 검색범위 선택 제목·번호·분류·내용) · `article_integrity`(**Track A**: 근거 카드 조문 효력 배지 ⚠삭제됨/개정일 + 문서 드로어 준용·참조 칩·정의어 패널; 백엔드 삭제-강등은 `RAG_ARTICLE_STATUS`로 상시 on, `docs/18`) · `graph_impact`(**Track C**: 문서 드로어 개정 파급(reverse 전이폐포)·함께 보는 조문(공동인용) 패널; `graph_analytics.json` 소비) · `deadline_calc`(**Track B**: 문서 드로어 '이 규정의 기한' — 원문 상대기한 목록 + 기준일→마감일 순수산술 계산 + .ics; `deadlines.json` 소비, 오프셋 원문 그대로·추측 없음) · `lab_hub`·`lab_code_graph`(**실험실**, specs/09 — 정식 승격 전 기능의 무대. 실험 1개=플래그 1개, 졸업 기준 없는 실험은 등록 금지, 졸업·퇴출 시 플래그 제거) · `approval_finder`(**Track B**: 결재선 판정기 — 독립 페이지 `/approval`+상단 메뉴 '결재선'+채팅 근거 패널 "결재선 알아볼까요?" 제안 카드→우측 드로어(업무 키워드 프리셋); `approval.json` 소비, 공식 전결기준+"부서 확인" 면책, 직급 localStorage 기억).
+> 2026-12-14 현재 `FLAG_REGISTRY`는 51개 키다 — 정본은 코드(`tools/app_api.py`)와 `/admin` 목록이고, 아래 목록은 2026-07 시점 일부 기록이다.
+
+등록된 플래그(2026-07 기록, `FLAG_REGISTRY`): `changelog`(새로워진 점 — 상단 배너·`/changelog`·푸터 링크, docs/32; demo_banner 예시 플래그를 대체) · `graph_expand_regs`(규정↔규정 1홉 근거 확장) · `graph_expand_actions`(행위 흐름 1홉 — 신청→정산·결과보고·기안 자동첨부) · `source_type_badges`(채팅 근거 출처 성격 배지 📜규정 공식 / 📘가이드 참고 / 🔗자동첨부 — 그래프 확장으로 딸려온 근거 구분) · `content_search`(둘러보기 원문 내용 전문검색 + 검색범위 선택 제목·번호·분류·내용) · `article_integrity`(**Track A**: 근거 카드 조문 효력 배지 ⚠삭제됨/개정일 + 문서 드로어 준용·참조 칩·정의어 패널; 백엔드 삭제-강등은 `RAG_ARTICLE_STATUS`로 상시 on, `docs/18`) · `graph_impact`(**Track C**: 문서 드로어 개정 파급(reverse 전이폐포)·함께 보는 조문(공동인용) 패널; `graph_analytics.json` 소비) · `deadline_calc`(**Track B**: 문서 드로어 '이 규정의 기한' — 원문 상대기한 목록 + 기준일→마감일 순수산술 계산 + .ics; `deadlines.json` 소비, 오프셋 원문 그대로·추측 없음) · `lab_hub`·`lab_code_graph`(**실험실**, specs/09 — 정식 승격 전 기능의 무대. 실험 1개=플래그 1개, 졸업 기준 없는 실험은 등록 금지, 졸업·퇴출 시 플래그 제거) · `approval_finder`(**Track B**: 결재선 판정기 — 독립 페이지 `/approval`+상단 메뉴 '결재선'+채팅 근거 패널 "결재선 알아볼까요?" 제안 카드→우측 드로어(업무 키워드 프리셋); `approval.json` 소비, 공식 전결기준+"부서 확인" 면책, 직급 localStorage 기억).
 
 ### A. 새 플래그 추가 (코드 1곳 + 프론트 기본값 1곳)
 1. **백엔드 레지스트리** `tools/app_api.py`의 `FLAG_REGISTRY`에 항목 추가(기본값·설명·소유자·만료):
@@ -111,7 +115,7 @@ SaaS는 금지(데이터 외부), OSS 서비스(Unleash 등)는 소규모엔 과
 
 ### C. 켜고/끄기 (운영)
 - `/admin` 접속(관리자만) → 토글 스위치 클릭 → **즉시 반영**(재배포 X). 변경은 **감사 이력**에 남음.
-- 관리자 지정: `tools/ecosystem.config.js`의 `APP_ADMINS`(쉼표 구분 아이디). **미지정 시 아무도 관리자 아님**(fail-closed — 첫 가입자 부트스트랩 없음, 기동 시 경고).
+- 관리자 지정: `APP_ADMINS`(쉼표 구분 아이디) — 실계정은 gitignore된 `tools/ecosystem.local.js`에만 두고 `deploy/ecosystem.{prod,test}.config.js`가 읽어 들인다(커밋본은 비움, 2026-10-08~). **미지정 시 아무도 관리자 아님**(fail-closed — 첫 가입자 부트스트랩 없음, 기동 시 경고).
   ⚠️ **운영에선 APP_ADMINS를 반드시 명시**(안 하면 아무도 플래그를 토글할 수 없음).
 - 사고 시 **해당 플래그 OFF = 즉시 롤백**(kill-switch). 재배포·동결 불필요.
 
@@ -140,5 +144,5 @@ SaaS는 금지(데이터 외부), OSS 서비스(Unleash 등)는 소규모엔 과
 - OpenFeature(openfeature.dev), Flipt(github.com/flipt-io/flipt), Flagsmith/GrowthBook 비교(flagshark 2026)
 - Next.js `output:export` 런타임 플래그 패턴(클라이언트 fetch·FOUC·쿠키 오버라이드)
 
-> 작성 2026-06-21 · 상태: **✅ Phase 0~1 구현·검증 완료**(런타임 플래그 + 관리자 토글 + 감사로그, end-to-end Playwright 검증).
+> 작성 2026-06-21 · 상태: **✅ Phase 0~1 구현·검증 완료**(런타임 플래그 + 관리자 토글 + 감사로그, end-to-end Playwright 검증). · 2026-12-14 갱신: 서버 역할·플래그 수·APP_ADMINS 위치.
 > Phase 2(환경별 기본값·`?flag=` 오버라이드·OpenFeature 래핑)는 필요 시. 플래그 추가/정리는 §10 매뉴얼 참조.

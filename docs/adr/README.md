@@ -27,7 +27,9 @@ ADR의 핵심 원칙:
 | **결과(Consequences)** | 이 결정으로 생기는 좋은 점·감수할 점·후속 작업 |
 
 > [!note]
-> 현재 모든 ADR의 상태는 `채택(Accepted)`입니다. 프로젝트 초기 골격 단계에서 내린 핵심 결정들이며, 시작일은 2026-06-18입니다. 결정을 뒤집을 때는 본문을 수정하지 말고 **새 ADR(0006 이후)** 을 추가한 뒤 해당 ADR을 `폐기됨`으로 표시하세요.
+> 프로젝트 초기 골격 단계(2026-06-18~)에서 내린 핵심 결정들이다. 0004는 2026-07 `web/` Next.js 앱으로 대체됐고 나머지는 `채택`이다.
+>
+> 2026-12-14 현재: 운영 검색 후보는 v1.16.0부터 사내 data05 지식 서버(`RAG_SEARCH_PROVIDER=kurev2`)가 낸다. 0001(KURE-v1)·0002(제N조 청킹)는 로컬 Chroma 색인(강등 경로·테스트 API)에 적용되고, 0003의 통제(근거 주입·출처 강제·가드레일)는 제공자와 무관하게 그대로다. 이 전환을 다룬 별도 ADR은 아직 없다 — 결정 기록은 [../75-data05-KURE-v2-검색제공자.md](../75-data05-KURE-v2-검색제공자.md). 결정을 뒤집을 때는 본문을 수정하지 말고 **새 ADR(0006 이후)** 을 추가한 뒤 해당 ADR을 `폐기됨`으로 표시하세요.
 
 ## ADR 목록
 
@@ -36,7 +38,7 @@ ADR의 핵심 원칙:
 | 0001 | 임베딩 모델로 KURE-v1 채택 | 채택 | [0001-embedding-kure-v1.md](0001-embedding-kure-v1.md) |
 | 0002 | 제N조 단위 청킹(조문 단위 청크) | 채택 | [0002-article-level-chunking.md](0002-article-level-chunking.md) |
 | 0003 | 통제형 RAG API를 직접 운영 | 채택 | [0003-controlled-rag-api.md](0003-controlled-rag-api.md) |
-| 0004 | 그래프 사이트로 Quartz v5 채택 | 채택 | [0004-quartz-graph-site.md](0004-quartz-graph-site.md) |
+| 0004 | 그래프 사이트로 Quartz v5 채택 | 폐기됨(Superseded, 2026-07 — `web/` Next.js 앱으로 대체) | [0004-quartz-graph-site.md](0004-quartz-graph-site.md) |
 | 0005 | 온프레미스 + Cloudflare Zero Trust | 채택 | [0005-on-prem-zero-trust.md](0005-on-prem-zero-trust.md) |
 
 각 결정이 시스템의 어느 부분에 영향을 주는지 한눈에 보면 다음과 같습니다.
@@ -52,8 +54,8 @@ flowchart TB
     end
 
     subgraph Screens["두 개의 화면"]
-        Brain["[뇌] Quartz v5 정적 사이트<br/>(ADR-0004)"]
-        Asst["[LLM] Open WebUI + vLLM"]
+        Brain["[뇌] web/ Next.js 앱<br/>(옛 Quartz v5 — ADR-0004, 대체됨)"]
+        Asst["[LLM] web/ 채팅 + Ollama"]
     end
 
     Net["온프레미스 + Cloudflare Zero Trust<br/>(ADR-0005)"]
@@ -85,4 +87,4 @@ flowchart TB
 - 상위 설계 문서: [../02-architecture.md](../02-architecture.md) — 전체 아키텍처(두 화면 / 하나의 볼트)
 - 다음(첫 ADR): [0001-embedding-kure-v1.md](0001-embedding-kure-v1.md)
 
-최종 수정: 2026-06-18
+최종 수정: 2026-12-14 (0004 대체 표기·검색 제공자 메모·도식 갱신)

@@ -1,5 +1,7 @@
 # WORKPLAN — 단계별 실행 계획 (P0~P5)
 
+> **2026-12-14 현재: 이 문서는 2026-07-16까지의 초기 단계 계획 기록이다.** 이후 진행은 [docs/README.md](docs/README.md) 진행표와 [docs/60](docs/60-브랜치-커밋-버전-규칙.md) 버전 이력이 정본이다(운영 v1.16.0 — 서버 역할 docs/60 §6·§7, 검색 [docs/75](docs/75-data05-KURE-v2-검색제공자.md), 디자인 [docs/design-system.md](docs/design-system.md)). 아래의 포트·디자인(KRDS)·코퍼스 수치는 그 시점 값이다.
+
 > KEI 행정 가이드 / 행정 LLM을 **빈 레포에서 운영까지** 끌고 가는 단계별 실행 체크리스트입니다.
 > 설계의 "왜"는 [docs/](docs/README.md)와 [CLAUDE.md](CLAUDE.md)에, "무엇을 언제"는 이 문서에 둡니다. 단계는 P0→P1→P2→P3→P4→P5 순서로 진행하고, P5는 운영 중 계속 순환합니다.
 
@@ -300,7 +302,7 @@ soffice --headless --convert-to pdf:writer_pdf_Export <규정파일>.hwp
 - [x] 검색 → `[규정명 조]` 블록으로 컨텍스트 구성(`---` 구분) → LLM chat 흐름 확인 (검색·근거주입·생성까지 검증)
 - [x] LLM 설정 확인: `VLLM_BASE=http://127.0.0.1:11436/v1`(격리 Ollama v0.31.1), `LLM_MODEL=hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M`, `temperature=0.1`, `api_key=EMPTY` — Ollama로 생성 검증 완료(keep_alive=-1 상주 + 기동 워밍업으로 콜드스타트 제거). 교체 근거 = docs/15.
 - [x] 출력에 답변 + 회수된 조 목록이 함께 나오는지 확인 — 회수 목록·답변 생성 모두 검증. 응답 스트리밍 SSE(meta→delta→done).
-- [x] 평가셋 구축: `eval/golden.jsonl` 31문항/9개 카테고리, 각 항목 `질문 → 기대 출처(규정명 제N조)` — **P1.1 완료**. ⛔정답·기대출처는 실제 청크에서만 도출, 전부 `verified:false`(미검수). 보안상 gitignore(로컬 전용), 코드/스키마만 추적([eval/README](../eval/README.md)).
+- [x] 평가셋 구축: `eval/golden.jsonl` 31문항/9개 카테고리, 각 항목 `질문 → 기대 출처(규정명 제N조)` — **P1.1 완료**. ⛔정답·기대출처는 실제 청크에서만 도출, 전부 `verified:false`(미검수). 보안상 gitignore(로컬 전용), 코드/스키마만 추적([eval/README](eval/README.md)).
 - [x] **출처정확도** 측정: 기대 출처가 top-k에 회수되는가 — `eval/run_eval.py`로 Hit@k·Recall@k·MRR(strict/relaxed). 베이스라인 strict Hit@1 0.677·@3 0.935·@5 1.000, MRR 0.803.
 - [ ] **거부율** 측정: 근거 없는(코퍼스 밖) 질문에 "규정에서 확인되지 않습니다"로 올바르게 거부하는가 — 평가셋에 **부정 케이스(out-of-corpus) 추가 필요**. (현 golden은 적중 케이스 위주)
 - [ ] **가드레일 검증**(아래 4개 약화 금지) — `eval/run.sh --judge`로 근거충실·출처표기·면책 정량화(LLM-judge). 부정 케이스 보강 후 정식 측정.

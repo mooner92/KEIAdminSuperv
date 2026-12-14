@@ -1,168 +1,232 @@
 <div align="center">
 
-# 🏮 Horong · KEI Admin Guide
+# 🏮 호롱 · KEI 행정 가이드
 
-**An on-premise RAG chatbot + knowledge base that answers from internal regulations**<br/>
-When a new employee asks "how do I handle this task?", it answers with `[Regulation, Article N]` citations.
+**사내 문서를 근거로 답하는 온프레미스 행정 도우미**<br/>
+행정 업무를 처음 맡은 사람이 "이 업무 어떻게 처리하지?"라고 물으면, 사내 규정을 찾아 읽고 `[규정명 제N조]` 출처를 달아 답합니다.
 
-[![Deploy](https://img.shields.io/badge/deploy-on--premise_100%25-2E7D32)](#security--internal-only)
-[![LLM](https://img.shields.io/badge/LLM-Qwen3.5--9B_GGUF-1565C0)](#operations)
-[![Embedding](https://img.shields.io/badge/embedding-KURE--v1-1565C0)](#operations)
-[![Reranker](https://img.shields.io/badge/reranker-bge--reranker--v2--m3-1565C0)](#operations)
-[![VectorDB](https://img.shields.io/badge/vector_DB-Chroma-6A1B9A)](#operations)
-[![Web](https://img.shields.io/badge/web-Next.js_14-000000)](#quickstart)
-[![Internal](https://img.shields.io/badge/access-internal_only_🔒-B71C1C)](#internal-only-notice)
+[![배포](https://img.shields.io/badge/배포-온프레미스_100%25-3a3b3e)](#보안과-내부-전용)
+[![LLM](https://img.shields.io/badge/LLM-Qwen3.5--9B_GGUF-3a3b3e)](#기술-스택)
+[![검색](https://img.shields.io/badge/검색-사내_data05_지식_서버-3a3b3e)](#기술-스택)
+[![웹](https://img.shields.io/badge/웹-Next.js_14-17181a)](#2-웹앱-web)
+[![버전](https://img.shields.io/badge/운영-v1.16.0-17181a)](docs/60-브랜치-커밋-버전-규칙.md)
+[![내부 전용](https://img.shields.io/badge/공개-내부_전용_🔒-8a1c1c)](#내부-전용-고지)
 
 <p align="center">
-  <b>English</b> &bull;
-  <a href="README_ko.md">한국어</a>
+  <b>한국어</b> &bull;
+  <a href="README.en.md">English</a>
 </p>
 
-<img src="docs/img/screen-chat.png" width="860" alt="Horong chat — answers with regulation citations, source chips, disclaimer and feedback buttons">
+<img src="docs/img/gif/horong-intro.gif" width="880" alt="호롱 소개 페이지 — '물어보면, 문서가 답합니다' 첫 화면부터 유리 구슬과 백자 호롱 장면, 네 가지 약속, 문서 현황, 로그인 카드까지 스크롤">
 
-<sub>Regulation-grounded answers · citation chips · evidence panel · disclaimer · 👍/👎 feedback<br/>
-⚠️ Screenshots only show content from the <b>publicly downloadable regulation book (ALIO) and national statutes</b> — internal guides and ERP docs never appear in screenshots.</sub>
+<sub>로그인 전 소개 페이지 (2026-12-14 회색 디자인)</sub>
 
 </div>
 
 ---
 
-> 🇰🇷 A fuller Korean edition lives at [README_ko.md](README_ko.md) — it carries the deepest operational detail, and most deep-dive links from here lead to Korean documents under `docs/`.
+## 호롱은 이런 서비스예요
 
-## Why this exists
+행정·회계·감사 일에서는 **틀린 답이 실제 사고**가 됩니다. 그래서 호롱은 그럴듯한 답보다 **틀리지 않는 답**을 먼저 생각합니다.
 
-- **It must not make things up.** In admin/accounting/audit work a wrong amount or deadline is a real incident. If the source doesn't say it, the bot says "not confirmed in the regulations."
-- **Every answer cites its article.** Answers end with `[Regulation, Article N]`; the evidence panel shows the exact source chunks the model read.
-- **Deleted articles are demoted, broken tables are never quoted for numbers** — deterministic trust gates (numeric gate, table-integrity guard, scope anchor) attach warnings instead of relying on the LLM's good behavior.
-- **Nothing leaves the building.** LLM, embeddings, reranker and vector DB all run on in-house GPUs; both screens sit behind Cloudflare Zero Trust.
-- **It grades itself daily** and reports the numbers (quality board + Slack digest).
+- **지어내지 않아요.** 근거에 없으면 "규정에서 확인되지 않습니다"라고 답합니다. 답에 나온 금액·기간·날짜가 근거에 없으면 코드가 ⚠️ 경고를 붙입니다(모델 재량이 아니라 결정적 검사).
+- **모든 답에 출처가 붙어요.** 답 끝에 `[규정명 제N조]`가 붙고, 근거를 누르면 그 조문이 바로 열립니다.
+- **찾고, 읽고, 점검한 뒤 답해요.** 관련 규정을 찾고 → 필요한 원문을 더 읽고 → 근거가 충분한지 점검하고 → 답을 쓴 뒤 → 근거와 다시 대조합니다. 이 과정이 화면에 한 줄씩 보이고, 끝나면 접힙니다.
+- **낡은 조문과 깨진 표를 걸러요.** 삭제된 조문은 근거에서 내리고, 문서 변환 중 무너진 표의 숫자는 인용하지 않습니다.
+- **사내에서만 돌아요.** 답변 생성·검색·재정렬이 전부 사내 서버와 GPU에서 돌고, 화면은 로그인한 직원만 볼 수 있습니다.
+- **스스로 채점해요.** 매일 문제를 자동으로 내고 채점해 품질 게시판에 남깁니다.
 
-## What it is
+## 사용법
 
-One markdown vault (the single source of truth) served through two faces of one Next.js 14 app:
+로그인하면 왼쪽 메뉴에 **질문하기 · 문서 찾기 · 업무 도구**가 있습니다.
 
-| Face | For | What it does |
-|---|---|---|
-| **[Brain]** browse/graph | anyone exploring | node/link graph, full-text search, document drawer with article anchors |
-| **[LLM]** chat | admin beginners | RAG chat with login, persisted multi-turn history, per-message evidence, SSE streaming |
+### 1. 질문하기
 
-| Fact | Value (measured 2026-08-12, v1.11.0) |
-|---|---|
-| Corpus | **599 documents** (regulations · work guides · 307+ glossary terms · internal systems · external-affairs stats · national statutes as reference) |
-| Index | **6,192 chunks** (`kei_regs`, KURE-v1) + 4,116 statute chunks (`kei_uplaw`, physically separated) |
-| Models | isolated Ollama v0.31.1 — Qwen3.5-9B GGUF Q4_K_M · embeddings KURE-v1 · reranker bge-reranker-v2-m3 — all on 2× Quadro RTX 6000 (24GB) |
-| Ops | daily self-evaluation (200 questions weekdays · 500×3 rounds weekends, retry/new cohorts) · Slack alert bot (8-alert catalog, leak-scrubbing backstop) · feature flags with admin toggles |
+<img src="docs/img/gif/horong-ask.gif" width="880" alt="질문하기 — 질문을 입력하면 '관련 규정을 찾았어요', '원문을 읽는 중' 같은 준비 단계가 한 줄씩 보이고, 답이 오면 단계가 접히며, 근거 버튼으로 근거 패널을 연다">
 
-## Screens
+1. 아래 입력창에 평소 말투로 묻습니다. 첫 화면의 상황 칩(첫 출장을 가요, 법인카드를 처음 써요 …)을 눌러도 됩니다.
+2. 호롱이 일하는 단계가 한 줄로 보입니다 — 질문 살펴보기 → 관련 규정 찾기 → 근거 점검 → 원문 읽기 → 답변 작성 → 근거와 대조. 답이 끝나면 한 줄 요약으로 접히고, 누르면 다시 펼쳐집니다.
+3. 답 아래 **근거 N개 · 조문 보기**를 누르면 오른쪽에 근거 패널이 열립니다. 근거를 누르면 원문이 그 조문 위치로 열립니다.
+4. 답이 도움이 됐는지 👍/👎로 알려 주세요. 자주 틀리는 규정이 검수 순서 앞으로 올라갑니다.
 
-Four of the 22 screens, in motion. **[→ Full walkthrough of all 22 screens (Korean)](docs/73-화면-사용법.md)**
+### 2. 문서 찾기와 업무 도구
 
-<img src="docs/img/gif/01-질문하기.gif" width="820" alt="Chat — pick a situation chip, ask in plain Korean, get a cited answer">
+<img src="docs/img/gif/horong-tools.gif" width="880" alt="문서 찾기와 업무 도구 — 문서를 검색해 원문을 옆 창으로 열고, 서식 탭을 거쳐 업무 도구, 업무 한 장(국내출장 흐름), 업무 캘린더로 이동한다">
 
-**Ask** — plain-language question → answer grounded in internal regulations, always with `[Regulation, Article N]` citations
+- **문서 찾기** — 규정·가이드·용어·사내 시스템 문서를 제목과 내용으로 검색하고, 왼쪽 필터로 좁힙니다. 목록을 누르면 페이지를 옮기지 않고 옆 창에서 원문을 읽습니다. **서식** 탭에서는 별지 서식을 찾아 PDF·HWP로 내려받고, **그래프** 탭에서는 문서끼리의 연결을 봅니다.
+- **업무 한 장** — 출장·연차·법인카드처럼 자주 하는 업무를 준비 → 신청 → 결재 → 정산 → 보고까지 한 장으로 봅니다. 단계마다 근거 조문과 ERP 화면이 붙습니다.
+- **업무 캘린더** — 이번 달 챙길 일과 1년 반복 일정을 달력 한 화면에서 봅니다.
+- 그 밖에 **결재선 판정기 · 여비 계산기 · 기한 사전 · 개정 영향 분석 · 기안 도우미 · 품질 게시판 · 도움말 · 의견 보내기**가 있습니다.
 
-<img src="docs/img/gif/03-문서-찾기.gif" width="820" alt="Document finder — full-text search narrowed by type, category and review-state facets">
+화면별 자세한 설명은 [docs/73 화면 사용법](docs/73-화면-사용법.md)에 있습니다.
 
-**Find documents** — full-text search + type / category / review-state facets; rows open in a side drawer
-
-<img src="docs/img/gif/11-여비-계산기.gif" width="820" alt="Travel allowance calculator — pick domestic/overseas, rank, trip type and days to read the fixed-rate table">
-
-**Travel allowance** — reads the fixed rates **verbatim from the annex**; multiplies by days and nothing else (actual-cost items stay labelled "actual cost")
-
-<img src="docs/img/gif/07-업무-한-장.gif" width="820" alt="Journey page — one task laid out from request through approval, settlement and report">
-
-**Journey (one-pager)** — a task laid out end to end (request → approval → settlement → report) with the article, ERP screen and form for each step
-
-> Blurred regions in the GIFs hide regulation text, amounts, deadlines, quality metrics and account data — this repo is public, the vault is not. Every control (buttons, filters, tabs) is left sharp. Still screenshots (`docs/img/screen-*.png`) are generated by a guarded script (`web/shots-readme.mjs`) that **fails the run if any non-public layer** — internal guides, ERP manuals, external-affairs stats — appears on screen.
-
-## Quickstart
-
-Everything runs on one machine; no external APIs anywhere in the serving path.
-
-### 1) Pipeline (tools/)
-
-```bash
-python -m venv tools/.venv && . tools/.venv/bin/activate
-pip install -r tools/requirements.txt
-
-# 01  HWP/HWPX regulations → markdown vault (article-preserving, no paraphrase)
-# 01b/e/g  cross-links (regulation↔regulation, ERP↔regulation, term↔ERP) → graph edges
-# 01i~01n  article refinement: citation graph, defined terms, deleted-article status,
-#          deadlines, approval matrix → tools/index/*.json (no re-embedding needed)
-# 01p/q/s  attached forms: HWP→ODT(font/leading fix)→PDF, per-form split + preview
-# 02  chunking (1 article = 1 chunk; headings for guides) + KURE-v1 embeddings → Chroma
-# 03  retrieval smoke test (no LLM needed)
-# 04  OpenAI-compatible RAG API + auth/chat API (FastAPI, 127.0.0.1:9000, PM2)
-python tools/01_hwp_to_md.py --src <hwp-dir> --vault KEI-행정가이드
-python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma
-python tools/03_rag_query.py --db tools/chroma --q "출장 여비 정산은 어떻게 하나요?"
-```
-
-> Requires the isolated Ollama v0.31.1 at `127.0.0.1:11436/v1` (model pulled via `hf.co/` prefix; the registry is blocked). The shared Ollama (11434) does not support the qwen3.5 architecture.
-
-### 2) Web app (web/)
-
-```bash
-cd web
-npm install
-# ⚠ MUST build with Node 22 (nvm) — node 18 silently fails to emit out/docdata/*.json
-NEXT_PUBLIC_BUILD_ID=$(git rev-parse --short HEAD) VAULT_DIR=../KEI-행정가이드 npm run build
-```
-
-Static export (`out/`) served by `server.js` — a zero-dependency Node server with a **built-in login gate** (JWT `kei_session`; anonymous users get the landing shell only, all content fails closed). ⛔ Never serve with plain nginx — the gate would vanish.
-
-### 3) Serving (PM2)
-
-```bash
-pm2 start tools/ecosystem.config.js       # kei-rag-api → 127.0.0.1:9000 (local only)
-pm2 start web/server.js --name kei-guide  # 0.0.0.0:3100 behind Cloudflare Zero Trust
-```
-
-## Operations
-
-- **Search**: dense top-20 (KURE-v1) → on-prem reranker (bge-reranker-v2-m3) → top-5, with lexical-trap guards; definition-question routing; multi-turn query condensation with a rewrite-hygiene guard.
-- **Trust gates** (all deterministic, all attach warnings rather than trusting the LLM): numeric gate · broken-table guard · scope anchor · deleted-article demotion · system attribution.
-- **Two servers, one box**: prod (3100/9000, `main`, v1.9.0) + dev (3101/9001, `dev` worktree). Dev is the only evaluator; prod mirrors published quality data. Promotion = merge → tag → data rsync → rebuild → PM2 delete+start → **mandatory back-merge** `main → dev`.
-- **Daily self-evaluation** (06:00 cron): generate 200 questions on weekdays — 500 × 3 rounds on weekends (personas × situations × tone; triple filter = deterministic defect dictionary + LLM referee), answer through the real service path, grade with retry/new **cohort split** (sample churn is ~85%/day, so only the retry cohort proves regressions), publish to the quality board, then post a **digest to Slack** with a retry-cohort drop detector.
-- **Alerting** ([docs/66](docs/66-알림정책.md)): 8-alert catalog, each requiring a runbook (registration fails without one); in-app 🔔 first, Slack second; a deterministic scrubber strips regulation text, user content and emails from outgoing messages. Firewall quirk: bare `slack.com` is SNI-blocked in-house — the client pins `www.slack.com`.
-- **Code graph** ([docs/67](docs/67-graphify-코드그래프.md)): graphify builds a 4k+ node knowledge graph of code + design docs (local, deterministic, zero-LLM extraction; community naming via in-house Ollama only). The refresh script includes a leak check; the graph is published to the in-app **Lab** (`/lab`, feature-flagged) with a pinned local vis-network copy (the CSP blocks CDNs by design).
-
-## ⛔ Absolute rules (summary)
-
-1. **Never invent regulation content** — no guessed amounts, limits, deadlines or conditions. Missing source → explicit TODO placeholder.
-2. **No paraphrasing of the source layer** (`20_규정원문/`) — article structure preserved verbatim.
-3. **Every guide/answer carries citations**; RAG answers keep the disclaimer.
-4. Never weaken the RAG guardrail ("if it's not in the evidence, say it is not confirmed").
-5. **Internal service** — no screen is ever exposed to the internet. (The regulation book itself is public via ALIO, which is why regulation-only screenshots may appear here.)
-
-## Security / internal-only
-
-- The public repo contains **code only**: the vault, source HWP/PDF files, DBs, indexes and secrets are gitignored (history was purged once; a pre-commit hook and a CI guard block Korean-path leaks; gitleaks scans the full history — synthetic test fixtures are allowlisted via `.gitleaksignore` under a strict "synthetic-only" rule).
-- Server-side login gate (fail-closed) · CSP with no external origins · proxy body limits · rate-limit hardening · admin fail-closed (`APP_ADMINS` empty by default).
-- Security regression suite: gate-bypass tests (22 cases incl. path traversal), content-guard CI, auth-hardening tests.
-
-## Status & roadmap
-
-| Area | State |
-|---|---|
-| Corpus | ✅ 599 docs · 6,192 chunks (+4,116 statutes) — all pending human review |
-| Amendment pipeline | ✅ comparison-table gate (rejects non-full-text uploads) · one-line apply with backup/audit · revision timeline + line diff in UI (docs/70) |
-| [LLM] chat | ✅ login · multi-turn · per-message evidence · SSE · Qwen3.5-9B |
-| [Brain] browse/graph/drawer | ✅ six-section graph, article anchors, revision-history rendering |
-| Trust gates | ✅ numeric / table / scope / deleted-article / system-attribution |
-| Self-evaluation | ✅ daily cohort-split scoring + failure-type classification + Slack digest |
-| Alerting | ✅ Slack bot live on prod (health, autofix, feedback plans, quality) |
-| Code graph / Lab | ✅ implemented, behind flags (`lab_hub`, `lab_code_graph`) |
-| Human review of corpus | ⏳ largest open item — review states are only ever set by humans |
-
-## Docs
-
-Full documentation lives in [`docs/`](docs/) (Korean): architecture, content model, pipeline, RAG design, deployment, security scans, quality tracks, alerting policy (66), code graph (67), plus [`specs/`](specs/) for feature specs and [`docs/runbooks/`](docs/runbooks/) for alert runbooks. Start with [docs/README.md](docs/README.md).
-
-## Internal-only notice
-
-This repository holds the **code** of an internal service. The service itself, its corpus and its screens are for Korea Environment Institute employees only and are never exposed to the internet. Regulation content shown in screenshots is limited to what KEI already publishes via ALIO.
+> [!note]
+> 이 저장소는 공개라서, GIF에서 **답변 본문·근거 원문·문서 본문·지난 대화·캘린더 항목·ERP 화면 번호**는 처음 프레임부터 흐리게 가렸습니다. 버튼과 메뉴처럼 조작에 필요한 부분은 그대로 보입니다. 질문하기 GIF는 답을 기다리는 약 50초를 **8배 빠르게** 줄였고, 그 구간에는 오른쪽 위에 표시가 뜹니다.
 
 ---
 
-Last updated: 2026-08-12 (v1.11.0 — amendment apply pipeline, measurement-integrity Wave 1, revision-history visualization L1–L3, derived-index auto-regen on reindex; corpus 599 docs / 6,192 chunks). The Korean README is updated first and is authoritative.
+## 한눈에 보는 구조
+
+마크다운 볼트 `KEI-행정가이드/` 하나가 단일 진실원천입니다. 같은 문서를 사람이 둘러보는 **문서 화면**과, 질문에 답하는 **채팅**이 함께 씁니다.
+
+```mermaid
+flowchart LR
+    U["직원 브라우저"] --> S["web/server.js<br/>로그인 게이트 · 정적 화면"]
+    S -->|"/api/rag · /api/app"| A["RAG API<br/>tools/04_rag_api.py"]
+    A --> AG["에이전트 하네스<br/>찾기 → 점검 → 원문 읽기 → 답변 → 검증"]
+    AG --> L["Qwen3.5-9B<br/>사내 Ollama"]
+    A --> K["사내 data05 지식 서버<br/>규정·가이드 검색 (REST)"]
+    A -.->|"장애 시"| C[("Chroma 색인<br/>KURE-v1 + 리랭커")]
+    A --> G["신뢰 게이트<br/>수치·표·삭제 조문·적용 범위"]
+    A --> DB[("SQLite<br/>사용자·대화·근거·피드백")]
+    V["볼트 KEI-행정가이드/"] -->|"빌드"| S
+    V -->|"색인"| C
+```
+
+- 화면은 Next.js 14 정적 사이트입니다. `server.js`가 로그인을 확인하고, 로그인하지 않은 사람에게는 소개 페이지만 보여 줍니다([docs/44](docs/44-보안-로그인게이트.md)).
+- 검색은 2026-12-14부터 사내 data05 지식 서버를 씁니다. 실패하면 이 저장소의 Chroma 색인으로 자동으로 내려갑니다([docs/75](docs/75-data05-KURE-v2-검색제공자.md)).
+- 답변은 에이전트 하네스가 사내 모델로 만들고, 서비스와 같은 후처리·신뢰 게이트를 거칩니다([docs/74](docs/74-에이전트-답변.md)).
+
+## 지금 상태 (2026-12-14, v1.16.0)
+
+| 항목 | 상태 |
+| --- | --- |
+| 운영 | 🟢 v1.16.0 · 웹 3101(새 회색 화면) + 3100(바로 전 화면, 같은 데이터) · 운영 API 1개 |
+| 검색 | 사내 data05 지식 서버의 규정·가이드 원문 검색 + 로컬 리랭커. 통합 지식(정리 카드·기록물 관행)은 미리보기에서 시험 중 |
+| 답변 | 에이전트 경로(준비 단계 표시·접기) · Qwen3.5-9B GGUF · 모두 사내 GPU |
+| 문서 | 599개 — 규정 원문 111 · 연구행정 가이드 76 · 용어 307 · 사내 시스템 68 · 대외업무 15 · 상위 법령(참고) 22 · 업무 한 장 16종 (문서 기준일 2026.06.19) |
+| 디자인 | 흰·회·검 무채색 + 페이퍼로지 서체 · 소개 페이지 유리 장면([docs/76](docs/76-소개-청록유리.md)) |
+| 검수 | ⏳ 사람 검수가 가장 큰 남은 일 — 검수 상태는 사람만 바꿉니다 |
+
+버전 이력은 [docs/60 §3](docs/60-브랜치-커밋-버전-규칙.md), 기능별 진행 상황은 [docs/README.md](docs/README.md)에 있습니다.
+
+---
+
+## 빠른 시작 (개발자용)
+
+> [!warning] 준비물
+> - 규정 원본(`.hwp`/`.hwpx`)과 볼트 — 볼트는 내부 자료라 저장소에 없습니다. 구조 예시는 [vault-example/](vault-example/)를 보세요.
+> - GPU 서버(사내 기준 Quadro RTX 6000 24GB×2)와 격리 Ollama v0.31.1(`127.0.0.1:11436/v1`, 모델 `hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M`).
+> - 웹 빌드는 **반드시 nvm Node 22** — Node 18은 `out/docdata/*.json` 생성이 조용히 실패해 문서 창이 깨집니다.
+
+### 1) 파이프라인 (`tools/`)
+
+```bash
+git clone https://github.com/mooner92/KEIAdminSuperv.git && cd KEIAdminSuperv
+git config core.hooksPath .githooks          # 내부 자료 커밋을 막는 훅 (1회)
+git config core.quotepath false              # 한글 경로를 그대로 표시
+
+python -m venv tools/.venv && . tools/.venv/bin/activate
+pip install -r tools/requirements.txt
+
+python tools/01_hwp_to_md.py --src <규정 HWP 폴더> --vault KEI-행정가이드      # 규정 원문 → 20_규정원문/
+python tools/01b_autolink.py --vault KEI-행정가이드                            # 상호참조 → [[ ]] 링크
+python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma    # 조문 단위 청킹 + KURE-v1 색인
+python tools/03_rag_query.py --db tools/chroma --q "출장 여비는 어떻게 정산하나요?" --retrieve-only
+```
+
+가이드·ERP·용어집 변환, 조문 정제 인덱스(삭제 조문·정의어·기한·결재선), 별지 서식, 상위 법령까지 전체 명령은 [CLAUDE.md "실행 커맨드"](CLAUDE.md)와 [docs/04 파이프라인](docs/04-pipeline.md)에 있습니다.
+
+### 2) 웹앱 (`web/`)
+
+```bash
+cd web && npm install
+NEXT_PUBLIC_BUILD_ID=$(git rev-parse --short HEAD) VAULT_DIR=../KEI-행정가이드 npm run build   # → web/out/ (+ out/docdata/*.json)
+```
+
+`web/out/`은 `web/server.js`(의존성 없는 Node 서버)가 서빙합니다. ⛔ nginx로만 서빙하면 로그인 게이트가 사라지므로 `server.js`를 거쳐야 합니다.
+
+### 3) 서빙 (PM2)
+
+| 역할 | 웹 | API | 설정 파일 |
+| --- | --- | --- | --- |
+| **운영** (`main`) | `kei-guide` 3101 | `kei-rag-api` 9001 | `deploy/ecosystem.prod.config.js` |
+| 바로 전 화면 (같은 운영 데이터) | `kei-guide-classic` 3100 | 운영 9001 | `deploy/ecosystem.classic.config.js` |
+| **테스트** (`dev`) | `kei-guide-test` 3102 (평소 꺼 둠) | `kei-rag-api-test` 9000 | `deploy/ecosystem.test.config.js` |
+
+- 환경 변수는 설정 파일이 정본입니다. `--update-env`로만 넣은 값은 다음 재시작 때 사라집니다.
+- 새 기능은 `dev`에서 먼저 확인하고, 운영 반영은 `dev → main` 승격(태그 `v1.X.0`) 뒤 다시 `main → dev`로 합칩니다 — [docs/60](docs/60-브랜치-커밋-버전-규칙.md).
+- 화면 검사 스크립트(`web/verify-*.mjs`)는 3199 미리보기를 기본으로 씁니다. ⛔ 3101·3100은 실데이터라 검사 스크립트를 돌리지 않습니다.
+
+---
+
+## 저장소 구조
+
+```text
+KEIAdminSuperv/
+├── KEI-행정가이드/   🔒 볼트(단일 진실원천) — git에 올리지 않음. 공개 예시는 vault-example/
+│   ├── 10_업무가이드/   쉬운 업무 설명(사람이 작성, 항상 원문 링크)
+│   ├── 20_규정원문/     HWP 변환 원문 — 의역 금지
+│   ├── 25_상위법령/     국가 법령·공통 규정(참고, 사내 규정 아님)
+│   ├── 30_용어집/       개념 1개 = 노트 1개
+│   ├── 40_시스템/       ERP 등 사내 시스템 사용법
+│   ├── 50_대외업무/     대외 요구자료 반복 업무 통계(규정 아님)
+│   └── 90_관리/         템플릿·개정 이력·변경 소식
+├── tools/            파이프라인 01~02 · RAG API(04_rag_api.py) · rag_core · agent_core · kure_* · 테스트(test_*.py)
+│   └── agent/        에이전트 하네스(kei_agent.ts, bun)
+├── web/              Next.js 14 앱 · server.js(로그인 게이트) · verify-*.mjs(화면 검사)
+├── eval/             일일 자가평가·평가 하베스트
+├── deploy/           PM2 설정(운영·테스트·예전 화면)·배포 스크립트
+├── design/           디자인 원본(호롱 브랜드)
+├── docs/             설계·결정·진행 기록 (docs/README.md가 인덱스) · adr/ · runbooks/
+├── specs/            기능 스펙
+├── vault-example/    공개용 합성 볼트(실데이터 0)
+├── CLAUDE.md         작업 규칙·실행 커맨드(개발 세션용)
+└── SECURITY.md       데이터 분류·위협 모델·통제
+```
+
+## 문서 지도
+
+전체 목록과 진행 상태는 [docs/README.md](docs/README.md)에 있습니다. 처음이라면 아래부터 보세요.
+
+| 문서 | 내용 |
+| --- | --- |
+| [docs/01 개요](docs/01-overview.md) · [docs/02 아키텍처](docs/02-architecture.md) | 왜 만들었고 어떻게 짜여 있나 |
+| [docs/03 콘텐츠 모델](docs/03-content-model.md) · [docs/04 파이프라인](docs/04-pipeline.md) | 볼트 구조와 변환·색인 흐름 |
+| [docs/05 RAG 설계](docs/05-rag-design.md) · [docs/22 신뢰 게이트](docs/22-신뢰게이트.md) | 검색·근거 주입·가드레일 |
+| [docs/74 에이전트 답변](docs/74-에이전트-답변.md) · [docs/75 data05 검색 제공자](docs/75-data05-KURE-v2-검색제공자.md) | 지금의 답변·검색 방식 |
+| [docs/76 회색 디자인](docs/76-소개-청록유리.md) · [docs/design-system.md](docs/design-system.md) | 화면 디자인 원칙과 토큰 |
+| [docs/73 화면 사용법](docs/73-화면-사용법.md) | 화면별 사용법 |
+| [docs/06 배포](docs/06-deployment.md) · [docs/10 운영](docs/10-operations.md) · [docs/60 브랜치·버전](docs/60-브랜치-커밋-버전-규칙.md) | 서빙·승격·장애 대응 |
+| [docs/07 보안](docs/07-security-governance.md) · [docs/44 로그인 게이트](docs/44-보안-로그인게이트.md) · [SECURITY.md](SECURITY.md) | 보안 정책 |
+| [docs/53 문서 관리 규약](docs/53-문서관리-규약.md) · [docs/요구사항-처리대장](docs/요구사항-처리대장.md) | 문서를 언제 무엇을 고치는가 |
+| [docs/adr/](docs/adr/README.md) | 되돌리기 어려운 결정 기록 |
+
+## 기술 스택
+
+| 영역 | 선택 | 비고 |
+| --- | --- | --- |
+| 답변 모델 | Qwen3.5-9B GGUF Q4_K_M | 격리 Ollama v0.31.1(`11436`) · 에이전트용 32K 별칭은 전용 Ollama(`11438`) |
+| 에이전트 | oh-my-pi 하네스(`tools/agent/kei_agent.ts`, bun) | 읽기 전용 도구만, 외부망 0 |
+| 검색 | 사내 data05 지식 서버(REST) + `bge-reranker-v2-m3` | 장애 시 Chroma(`kei_regs`, KURE-v1) 밀집 검색 + 리랭커로 강등 |
+| RAG API | FastAPI + uvicorn | `04_rag_api.py` = OpenAI 호환 `/v1` + 로그인·채팅 `/app` |
+| 인증·기록 | bcrypt + PyJWT(httpOnly 쿠키) + SQLModel/SQLite | `tools/app.db`·`tools/.app_secret`은 git에 올리지 않음 |
+| 웹 | Next.js 14 (Pages Router, 정적 export) · React 18 | 외부 UI 라이브러리 0 · 페이퍼로지(폴백 Pretendard GOV) self-host |
+| 서빙 | `web/server.js` + PM2 | 로그인 게이트·CSP·같은 오리진 프록시 |
+| 변환 | `hwp-hwpx-parser` · PyMuPDF · python-pptx | 표가 깨지면 LibreOffice + H2Orestart 경로 |
+
+## ⛔ 절대 규칙
+
+전체 규칙과 이유는 [CLAUDE.md](CLAUDE.md)에 있습니다.
+
+1. **규정 내용을 지어내지 않는다.** 금액·한도·기한·조건을 추측해 쓰지 않는다. 원문이 없으면 `「TODO: 원문 확인」`을 둔다.
+2. **원문층(`20_규정원문/`)은 의역하지 않는다.** 조문 구조를 그대로 지킨다.
+3. **모든 가이드와 답변에 출처를 단다.** 답변 끝에는 `[규정명 제N조]`와 면책 문구를 둔다.
+4. **"근거에 없으면 '규정에서 확인되지 않습니다'" 가드레일을 약하게 만들지 않는다.**
+5. **내부 규정이다.** 어떤 화면도 인터넷에 공개하지 않는다.
+
+## 보안과 내부 전용
+
+- 공개 저장소에는 **코드만** 있습니다. 볼트·원본 HWP/PDF·DB·색인·키는 `.gitignore`로 막고, pre-commit 훅과 CI 검사가 한글 경로 유출을 막습니다.
+- 서버 로그인 게이트(fail-closed) · 외부 출처 없는 CSP · 프록시 본문 상한 · 로그인 횟수 제한 · 관리자 fail-closed(`APP_ADMINS`가 비어 있으면 관리자 없음).
+- 관리자도 다른 사람의 대화 본문을 읽는 경로가 없고, 통계는 본문 없이 여러 사용자 묶음으로만 보여 줍니다.
+- 문서·예시·테스트에는 실제 규정 값(전결 금액 구간, 별표 금액, 기한 일수 등)을 쓰지 않고 누가 봐도 가짜인 값만 씁니다.
+- 자세한 내용: [SECURITY.md](SECURITY.md) · [docs/07](docs/07-security-governance.md) · [ADR 0005](docs/adr/0005-on-prem-zero-trust.md)
+
+## 내부 전용 고지
+
+이 저장소는 KEI(한국환경연구원) 내부 서비스의 **코드**입니다. 서비스와 문서, 화면은 KEI 직원만 쓰며 인터넷에 공개하지 않습니다. 별도 오픈소스 라이선스를 부여하지 않습니다.
+
+---
+
+최종 수정: 2026-12-14 (v1.16.0 — 회색 리디자인, 사내 data05 지식 서버 검색, 사용법 GIF 3종으로 정리). 영어판은 [README.en.md](README.en.md)이며 한국어판이 정본입니다.
