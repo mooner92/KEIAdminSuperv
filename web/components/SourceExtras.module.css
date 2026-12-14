@@ -1,0 +1,63 @@
+/* 근거 패널 종류별 묶음(SourceExtras.tsx) — 근거 패널(안개빛 면) 안. 토큰만 쓴다(P1) */
+
+/* 묶음 모드에선 이 컨테이너 하나가 스크롤한다(안쪽 .srcList의 flex·스크롤을 끈다) */
+.groups { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; scrollbar-width: thin; }
+.groups .list { flex: none; overflow: visible; }
+
+.group { display: flex; flex-direction: column; gap: 8px; }
+.groupHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 2px; }
+.groupTitle {
+  margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--color-text-secondary);
+  display: inline-flex; align-items: baseline; gap: 6px;
+}
+.groupCount { font-weight: 500; color: var(--color-text-tertiary); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.groupHint { flex-basis: 100%; margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--color-text-tertiary); word-break: keep-all; }
+.badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.badgeWarn { color: var(--color-warning); background: var(--badge-warn-bg); }
+.badgeLine { color: var(--color-text-secondary); box-shadow: inset 0 0 0 1px var(--color-border-strong); }
+
+/* 직접 확인할 것 — 패널 맨 위 한 번 */
+.checks { background: var(--color-bg); border-radius: var(--radius-card); padding: 12px 14px 12px; }
+.checksTitle { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--color-text); }
+.checksTitle span { font-weight: 400; color: var(--color-text-tertiary); }
+.checkList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.checkList li {
+  position: relative; padding-left: 22px; font-size: 12.5px; line-height: 1.55; color: var(--color-text-secondary); word-break: keep-all;
+}
+.checkList li::before {
+  content: ""; position: absolute; left: 1px; top: 3px; width: 12px; height: 12px; border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--color-border-strong);
+}
+
+/* 근거끼리 어긋나는 곳 */
+.conflict {
+  display: block; font-size: 12px; line-height: 1.5; color: var(--color-warning);
+  background: var(--badge-warn-bg); border-radius: 10px; padding: 6px 10px; word-break: keep-all;
+}
+
+/* 원문이 아닌 근거 — 그 자리에서 펼침 */
+.extra {
+  width: 100%; text-align: left; border: none; font: inherit; color: inherit;
+  background: var(--color-bg); border-radius: var(--radius-card); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: var(--transition-ui);
+}
+.extra:hover { background: var(--color-surface-hover); }
+.extraOpen { box-shadow: inset 0 0 0 1px var(--color-border-strong); }
+.extraTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kindChip { font-size: 11px; font-weight: 600; color: var(--color-text-secondary); background: var(--color-field-bg); border-radius: 999px; padding: 2px 9px; }
+.akbId { font-size: 11px; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+.trust { font-size: 11px; color: var(--color-text-tertiary); box-shadow: inset 0 0 0 1px var(--color-border); border-radius: 999px; padding: 1px 8px; }
+.stale { font-size: 11px; font-weight: 600; color: var(--color-warning); }
+.notRule { font-size: 11px; font-weight: 600; color: var(--color-text-secondary); box-shadow: inset 0 0 0 1px var(--color-border-strong); border-radius: 999px; padding: 1px 8px; }
+.docLine { font-size: 12px; color: var(--color-text-tertiary); word-break: keep-all; }
+.extraTitle { font-size: 13.5px; font-weight: 600; color: var(--color-text); line-height: 1.45; word-break: keep-all; }
+.snippet {
+  font-size: 12.5px; line-height: 1.6; color: var(--color-text-secondary);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.snippetFull { font-size: 12.5px; line-height: 1.65; color: var(--color-text-secondary); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+.more { font-size: 12px; font-weight: 600; color: var(--color-text-tertiary); }
+.extra:hover .more { color: var(--color-text); }
+
+/* 답변 아래 인용 칩 중 카드·관행(원문 아님) — 점선으로 구분 */
+.citedExtra { color: var(--color-text-secondary); box-shadow: none; outline: 1px dashed var(--color-border-strong); outline-offset: -1px; }

@@ -1,26 +1,31 @@
 .hero {
   margin-bottom: var(--space-6);
 }
-/* fill 레이아웃용: 제목/안내는 고정 영역에 두고 여백 최소화(아래 목록이 뷰포트를 채움) */
+/* v4 화면 제목(docs/76 §11) — 소개 페이지처럼 크고 가는 페이퍼로지(300). 안내문은 한 단 아래 보조색.
+   fill 레이아웃에서도 쓰므로 높이는 내용만큼(flex 0 0 auto). */
 .heroCompact {
   flex: 0 0 auto;
-  margin-bottom: var(--space-3);
+  margin: 6px 0 22px;
 }
-.heroCompact .h1 { font-size: 22px; margin-bottom: 4px; }
-.heroCompact .lead { font-size: 13.5px; }
+.heroCompact .h1 { font-size: var(--fs-display); margin-bottom: 10px; }
+.heroCompact .lead { font-size: 14.5px; }
 .h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  margin: 0 0 10px;
+  font-size: var(--fs-display);
+  font-weight: var(--fw-display);
+  letter-spacing: var(--ls-display);
+  line-height: 1.12;
   color: var(--color-text);
 }
 .lead {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 15px;
+  line-height: 1.6;
   color: var(--color-text-secondary);
-  max-width: 640px;
+  max-width: 660px;
+  word-break: keep-all;
 }
 @media (max-width: 640px) {
-  .h1 { font-size: 23px; }
+  .heroCompact { margin: 4px 0 16px; }
+  .h1, .heroCompact .h1 { font-size: 30px; }
 }

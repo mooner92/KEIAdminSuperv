@@ -36,8 +36,14 @@ export function progressText(st: ProgressStep): string {
     case "start":
       return "질문을 살펴보는 중…";
     case "seed": {
+      // 서버 라벨: "관련 규정 N건을 찾았어요" 또는 (통합 지식 연결 뒤) "관련 규정 N건 · 통합 지식 M건을 찾았어요".
+      // 옛 라벨에 kb 필드만 따로 오면 같은 문구로 맞춘다. 통합 지식 0건은 말하지 않는다.
+      const both = label.match(/^관련 규정 (\d{1,3})건 · 통합 지식 (\d{1,3})건을 찾았어요$/);
+      if (both) return Number(both[2]) > 0 ? `관련 규정 ${both[1]}건 · 통합 지식 ${both[2]}건을 찾았어요` : `관련 규정 ${both[1]}건을 찾았어요`;
       const m = label.match(/^관련 규정 (\d{1,3})건을 찾았어요$/);
-      return m ? `관련 규정 ${m[1]}건을 찾았어요` : "관련 규정을 찾았어요";
+      const kb = typeof st.kb === "number" && st.kb > 0 && st.kb < 1000 ? Math.floor(st.kb) : 0;
+      if (m) return kb ? `관련 규정 ${m[1]}건 · 통합 지식 ${kb}건을 찾았어요` : `관련 규정 ${m[1]}건을 찾았어요`;
+      return "관련 규정을 찾았어요";
     }
     case "check":
       return "근거가 충분한지 점검하는 중…";
@@ -64,4 +70,27 @@ export function progressText(st: ProgressStep): string {
     default:
       return "처리하는 중…";
   }
+}
+
+// ── 끝난 답변 위 요약 한 줄 ─────────────────────────────────────────────
+// progressText로 바꾼 단계 목록에서 셀 수 있는 것만 짧게: "규정 13건·통합 지식 3건 찾음 · 원문 1건 읽음 · 검증함".
+// 단계가 없거나 셀 것이 없으면 "답변 준비 과정".
+export function stepSummary(steps: ProgressStep[]): string {
+  const parts: string[] = [];
+  const seed = [...steps].reverse().find((s) => s.stage === "seed");
+  if (seed) {
+    const both = seed.label.match(/^관련 규정 (\d+)건 · 통합 지식 (\d+)건을 찾았어요$/);
+    const one = seed.label.match(/^관련 규정 (\d+)건을 찾았어요$/);
+    parts.push(both ? `규정 ${both[1]}건·통합 지식 ${both[2]}건 찾음` : one ? `규정 ${one[1]}건 찾음` : "관련 규정 찾음");
+  }
+  const tools = steps.filter((s) => s.stage === "tool");
+  const more = tools.filter((s) => s.label === "관련 규정을 더 찾는 중…").length;
+  const reads = tools.filter((s) => s.label.endsWith("원문을 읽는 중…")).length;
+  const tocs = tools.filter((s) => s.label.endsWith("목차를 살펴보는 중…")).length;
+  if (more) parts.push(`${more}번 더 찾음`);
+  if (reads) parts.push(`원문 ${reads}건 읽음`);
+  if (tocs) parts.push(`목차 ${tocs}곳 살펴봄`);
+  if (steps.some((s) => s.stage === "verify")) parts.push("검증함");
+  if (steps.some((s) => s.stage === "fallback")) parts.push("기본 방식으로 답함");
+  return parts.length ? parts.join(" · ") : "답변 준비 과정";
 }

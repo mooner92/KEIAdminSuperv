@@ -10,3 +10,6 @@ export const CORPUS_AS_OF = "2026.06.19";
 
 // 빌드 식별자(v1 ⑮/#49) — 빌드 시 NEXT_PUBLIC_BUILD_ID=$(git rev-parse --short HEAD) 주입, 미주입 시 dev
 export const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID || "dev";
+
+/** 이 브라우저에서 로그인한 적이 있음(값 "1") — 소개 페이지가 세션 만료 사용자에게 로그인 서랍을 바로 연다(docs/76). 개인정보 없음. */
+export const RETURNING_KEY = "horong-returning";

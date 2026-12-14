@@ -1,0 +1,46 @@
+/* 답변 준비 과정(StepTrail.tsx) — 접힌 한 줄 + 둥근 테두리 상자. 토큰만(P1), 헤어라인(P6) */
+
+.wrap { margin: 0 0 12px; }
+.head {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  border: none; background: none; padding: 4px 0; font: inherit; cursor: pointer;
+  font-size: 13.5px; line-height: 1.5; color: var(--color-text-tertiary); text-align: left;
+  transition: color 0.15s ease;
+}
+.head:hover, .head[aria-expanded="true"] { color: var(--color-text-secondary); }
+.live .head { color: var(--color-text-secondary); }
+.headText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chev { flex: 0 0 auto; font-size: 15px; line-height: 1; transition: transform 0.18s ease; }
+.head[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.mark { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+
+/* 회전 표시 — 동작 줄이기면 전역 규칙(globals.css)이 멈춘다 */
+.spin {
+  display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid currentColor; border-top-color: transparent; opacity: 0.8;
+  animation: trailSpin 0.9s linear infinite;
+}
+@keyframes trailSpin { to { transform: rotate(360deg); } }
+
+.box {
+  list-style: none; margin: 6px 0 4px; padding: 0; max-width: 640px;
+  border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  overflow: hidden; animation: trailIn 0.16s ease-out;
+}
+@keyframes trailIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.box li {
+  display: flex; align-items: center; gap: 10px; padding: 9px 14px;
+  font-size: 13px; line-height: 1.5; color: var(--color-text-secondary); word-break: keep-all;
+}
+.box li + li { border-top: 1px solid var(--color-border); }
+.itemMark { flex: 0 0 auto; width: 16px; display: inline-flex; justify-content: center; color: var(--color-text-tertiary); font-size: 12px; }
+.count { margin-left: auto; font-size: 12px; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+.cur { color: var(--color-text) !important; font-weight: 500; }
+.cur .itemMark { color: var(--color-text-secondary); }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .head { font-size: 13px; }
+  .box { max-width: none; }
+}

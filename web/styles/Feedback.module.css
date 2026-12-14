@@ -42,7 +42,7 @@
 .submit {
   padding: 9px 22px;
   border: none; border-radius: 8px;
-  background: var(--color-primary); color: #fff;
+  background: var(--color-primary); color: var(--color-on-primary);
   font-size: 14px; font-weight: 700; cursor: pointer;
 }
 .submit:disabled { opacity: 0.45; cursor: default; }
