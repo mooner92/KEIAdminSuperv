@@ -7,7 +7,7 @@
 
 ## 1. 한눈에
 
-이 프로젝트는 **하나의 볼트, 두 개의 화면**이다. 두 화면 모두 **한 개의 Next.js 14 + Toss Design System 앱(`web/`)** 에 통합돼 있다.
+이 프로젝트는 **하나의 볼트, 두 개의 화면**이다. 두 화면 모두 **한 개의 Next.js 14 앱(`web/`)** 에 통합돼 있다(디자인은 2026-12-14부터 v4 회색 — [design-system.md](design-system.md)).
 
 - 단일 진실원천(Source of Truth) = 마크다운 볼트 `KEI-행정가이드/`
 - **[뇌]** 둘러보기(`/browse`)·관계 그래프(`/graph`)·문서 드로어 — 노드/링크 그래프 + 필터 + 원문 열람 (사람이 탐색)
@@ -223,7 +223,7 @@ python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma
 |---|---|
 | [`tools/rag_core.py`](../tools/rag_core.py) | 검색·생성 공용 로직. `retrieve`(밀집+리랭커), `answer`/`answer_stream`(SSE), `condense_query`(멀티턴 재작성), `_ensure_disclaimer`(면책 보장), `warmup`. |
 | [`tools/app_api.py`](../tools/app_api.py) | 인증·채팅·플래그·피드백·통계 라우터(`/app/*`). bcrypt+PyJWT 쿠키, SQLModel/SQLite(`tools/app.db`). |
-| [`tools/04_rag_api.py`](../tools/04_rag_api.py) | 진입점. OpenAI 호환 `/v1/*` + `/app/*` 마운트 + `init_db`. PM2 `kei-rag-api`(uvicorn, 127.0.0.1:9000). |
+| [`tools/04_rag_api.py`](../tools/04_rag_api.py) | 진입점. OpenAI 호환 `/v1/*` + `/app/*` 마운트 + `init_db`. PM2 운영 `kei-rag-api`(uvicorn, 127.0.0.1:9001) · 테스트 `kei-rag-api-test`(9000). |
 
 ### 5.1 개발 환경
 
@@ -288,7 +288,7 @@ VAULT_DIR=<볼트경로> npm run build            # next build + 드로어용 ou
 
 - 정적 export라 빌드에 환경값을 박지 않는다. 기능 플래그는 런타임 fetch(`lib/flags.tsx`의 `useFlag`, 안전기본값+폴백)로 읽는다([13-feature-flags.md](13-feature-flags.md)).
 - 컬러는 KEI 시맨틱 토큰(`web/styles/globals.css`)만 쓰고 색을 하드코딩하지 않는다. 다크모드는 `[data-theme="dark"]` 분기. 디자인 규약은 [design-system.md](design-system.md).
-- 개발 서버는 `npm run dev`(`-p 3100`), 정적 서빙은 `npm run serve`(`server.js`, `/api/*`→127.0.0.1:9000 프록시). 운영 PM2 프로세스는 `kei-guide`(0.0.0.0:3100).
+- 개발 서버는 `npm run dev`(스크립트 기본 `-p 3100`), 정적 서빙은 `npm run serve`(`server.js`, 기본 `PORT` 3100 · `/api/*`→127.0.0.1:`RAG_PORT`(기본 9000) 프록시). ⚠ 2026-12-14부터 3100은 예전 화면 운영본(실데이터)이 쓰므로 로컬 실행은 빈 포트로(`PORT=<빈 포트> npm run serve`). 운영 PM2 프로세스는 `kei-guide`(0.0.0.0:3101 → API 9001) — [06-deployment.md](06-deployment.md) §2.
 
 ---
 
@@ -364,10 +364,10 @@ bash eval/run.sh --tag before    # 리포트 파일명에 태그(before/after �
 
 ### 8.3 프론트 실렌더 검증 (web/verify-*.mjs)
 
-UI/UX는 코드·번들이 아니라 **Playwright로 실제 렌더한 화면**으로 확인한다. 정적 서버(`npm run serve`, 3100)를 띄운 뒤 바꾼 화면의 검증 스크립트를 돌린다.
+UI/UX는 코드·번들이 아니라 **Playwright로 실제 렌더한 화면**으로 확인한다. 스크립트 기본 대상은 **3199 미리보기**(2026-12-14~)이고, 서버 로그인 게이트 때문에 테스트 계정으로 로그인한 뒤 진입한다 — 실행법(자격증명 로드·관리자 계정 지정)은 [`CLAUDE.md`](../CLAUDE.md) "실행 커맨드"가 정본. ⛔ 운영 3101과 예전 화면 운영본 3100은 둘 다 실데이터라 돌리지 않는다.
 
 ```bash
-cd web && node verify-drawer.mjs        # 예: 문서 드로어 (verify-graph/terms/erp/feedback/dashboard/flags ...)
+cd web && node verify-drawer.mjs        # 예: 문서 드로어 (verify-graph/terms/erp/feedback/dashboard/flags ...) — 미리보기 3199 가동 필요
 ```
 
 > [!note]
@@ -387,4 +387,4 @@ cd web && node verify-drawer.mjs        # 예: 문서 드로어 (verify-graph/te
 
 ---
 
-최종 수정: 2026-06-21
+최종 수정: 2026-12-14 (API·웹 포트, verify 기본 대상 3199 반영)

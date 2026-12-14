@@ -15,8 +15,8 @@
 | 원칙 | 내용 | 근거 |
 | --- | --- | --- |
 | 내부전용 | 행정 가이드/LLM은 KEI 직원만 사용. 외부 공개 대상이 아니다. | 사내 규정 문서를 다룸 |
-| 인터넷 공개 금지 | [뇌] 그래프/둘러보기/문서, [LLM] RAG 채팅 — 한 개의 Next.js 14 + TDS 앱(`web/`)에 통합된 **모든 화면**이 공개 라우트를 갖지 않는다. | ⛔ 절대 규칙 5 |
-| 망 밖 비유출 | 모델·임베딩·벡터DB 전부 사내 GPU(Quadro RTX 6000 24GB×2) 온프레미스 구동. 외부 API 호출 없음. | 온프레미스 설계 |
+| 인터넷 공개 금지 | [뇌] 그래프/둘러보기/문서, [LLM] RAG 채팅 — 한 개의 Next.js 14 앱(`web/`)에 통합된 **모든 화면**이 공개 라우트를 갖지 않는다. | ⛔ 절대 규칙 5 |
+| 망 밖 비유출 | 모델·임베딩·벡터DB 전부 사내 GPU(Quadro RTX 6000 24GB×2) 온프레미스 구동. 운영 검색이 부르는 data05 지식 서버(2026-12-14~)도 사내망 서버. 외부(인터넷) API 호출 없음. | 온프레미스 설계 · [docs/75](75-data05-KURE-v2-검색제공자.md) §2 |
 | 출처 강제 | 모든 답변/가이드에 `[규정명 제N조]` 출처 + 면책 문구. 근거 없는 단정 금지. | ⛔ 절대 규칙 3·4 |
 | 의역 금지 | 원문층(`20_규정원문/`)은 변환 그대로. 사람 해석은 가치층(`10_업무가이드/`)으로 분리. | ⛔ 절대 규칙 2 |
 
@@ -34,9 +34,10 @@ flowchart LR
     U[KEI 직원<br/>브라우저] --> CF{Cloudflare<br/>Zero Trust Access}
     CF -->|인증 통과| NG[nginx / Tunnel]
     CF -.->|미인증 차단| X((거부))
-    NG --> APP["web/server.js<br/>kei-guide (3100)<br/>정적 export + /api 프록시"]
-    APP --> RAG["tools/04_rag_api.py<br/>kei-rag-api (9000)<br/>/v1/* + /app/*"]
-    RAG --> V["Ollama + Chroma<br/>온프레미스 Quadro RTX 6000"]
+    NG --> APP["web/server.js<br/>kei-guide (운영 3101)<br/>정적 export + /api 프록시"]
+    APP --> RAG["tools/04_rag_api.py<br/>kei-rag-api (운영 9001)<br/>/v1/* + /app/*"]
+    RAG --> V["Ollama + 리랭커 (+ 강등 시 Chroma)<br/>온프레미스 Quadro RTX 6000"]
+    RAG --> KB["data05 지식 서버<br/>사내망 · 키 파일 · TLS 검증"]
 
     subgraph 망경계["계층 1: 망 경계 (Zero Trust)"]
         CF
@@ -47,6 +48,7 @@ flowchart LR
     subgraph 온프렘["계층 3: 온프레미스 경계 (데이터 비유출)"]
         APP
         V
+        KB
     end
 ```
 
@@ -78,7 +80,8 @@ flowchart LR
 | 임베딩 모델 `nlpai-lab/KURE-v1` (대안 `BAAI/bge-m3`) | 사내 GPU(Quadro RTX 6000) | 없음 (로컬 추론, 1장으로 충분 — 실측) |
 | 리랭커 `BAAI/bge-reranker-v2-m3` (cross-encoder) | 사내 GPU(주로 cuda:1) | 없음 (로컬 추론, 실패 시 밀집 강등) |
 | LLM 서빙 **격리 Ollama v0.31.1** (`Qwen3.5-9B` Q4_K_M GGUF, unsloth ~5.7GB; vLLM 아님) | 사내 GPU(Quadro RTX 6000) | 없음 (OpenAI 호환 로컬 엔드포인트 `http://127.0.0.1:11436/v1`) |
-| 벡터DB Chroma (`PersistentClient`, 컬렉션 `kei_regs`) | 로컬 디스크 (`tools/chroma/`, gitignore) | 없음 |
+| 벡터DB Chroma (`PersistentClient`, 컬렉션 `kei_regs`) — 2026-12-14부터 운영에선 강등 경로 | 로컬 디스크 (`tools/chroma/`, gitignore) | 없음 |
+| 검색 제공자 data05 지식 서버(adminkb, `RAG_SEARCH_PROVIDER=kurev2`) — 운영 검색 후보 | 사내 서버(사내망 직결) | **사내망 REST만** — 호롱 전용 키 파일(600)·TLS 검증 켬·경로 허용 목록·프록시 무시. 인터넷 호출 없음([docs/75](75-data05-KURE-v2-검색제공자.md) §2·§16, `tools/kure_client.py`) |
 | 앱 DB SQLite (User·ChatSession·Message·Flag·FlagAudit·Feedback) | 로컬 디스크 (`tools/app.db`, gitignore) | 없음 |
 | RAG API `tools/04_rag_api.py` (`MODEL_ID=kei-admin-rag`) | 사내 호스트 | 없음 (api_key=`EMPTY`, base는 로컬 Ollama) |
 
@@ -104,7 +107,7 @@ flowchart TB
 > 클라우드 LLM·임베딩 API를 호출하는 순간 규정 텍스트가 망 밖으로 나간다. 외부 API 사용은 데이터 비유출 원칙 위반이며, 검토가 필요하면 반드시 [ADR](adr/README.md)로 결정 기록을 남긴다.
 
 > [!note] api_key=EMPTY의 의미
-> Ollama/RAG API의 `api_key`는 의도적으로 `EMPTY`다. 이는 "외부 결제 키가 없다 = 외부 호출이 없다"는 신호이기도 하다. 실제 접근통제는 키가 아니라 **망 경계(계층 1)와 앱 인증(계층 2)** 가 담당한다.
+> Ollama/RAG API의 `api_key`는 의도적으로 `EMPTY`다. 이는 "외부 결제 키가 없다 = 외부 호출이 없다"는 신호이기도 하다. 실제 접근통제는 키가 아니라 **망 경계(계층 1)와 앱 인증(계층 2)** 가 담당한다. 예외: 2026-12-14부터 운영 검색이 부르는 사내 data05 지식 서버는 호롱 전용 키를 요구한다 — 키는 서버의 보호 파일(권한 600)에서만 읽고 코드·설정·로그·문서에 두지 않는다([docs/75](75-data05-KURE-v2-검색제공자.md) §2).
 
 > [!warning] CORS — 와일드카드 오리진과 자격증명을 함께 켜지 말 것
 > RAG API(`tools/04_rag_api.py`)는 내부망 디버깅 편의로 `allow_origins=["*"]`를 두되 `allow_credentials`는 **켜지 않는다.** 둘을 함께 켜면 모든 외부 사이트가 사용자 인증 세션으로 `/app/*`(채팅기록·플래그 관리·감사)를 읽는 취약점이 된다. 쿠키 인증은 same-origin(`web/server.js` 프록시)에서만 흐르며, 현재 credentials 미허용이라 교차오리진 쿠키는 차단된다.
@@ -123,7 +126,7 @@ flowchart TB
 sequenceDiagram
     participant U as 사용자(통합 앱 채팅)
     participant A as RAG API (kei-rag-api)
-    participant V as Chroma kei_regs
+    participant V as 검색 (운영: data05 지식 서버 · 강등: Chroma kei_regs)
     participant L as Ollama
     U->>A: 질문
     A->>V: 검색 (k=5)
@@ -259,10 +262,10 @@ tools/.feedback_signals.json
 ```
 
 > [!warning] 키 노출 금지
-> API 키·토큰을 코드/문서/커밋 메시지에 하드코딩하지 않는다. Ollama·RAG API의 `api_key`는 `EMPTY`로 두고(외부 호출 없음), JWT 서명키는 `tools/.app_secret`(0600, gitignore)에 두며 코드에 박지 않는다. 환경변수(`APP_ADMINS` 등)는 `tools/ecosystem.config.js`/`.env`로 주입하되 그 `.env`는 커밋하지 않는다(선택적 폴백 Open WebUI를 쓸 경우 `docker-compose.yml` 환경변수도 동일). 실수로 커밋된 비밀은 무효화(rotate) 후 히스토리에서 제거한다.
+> API 키·토큰을 코드/문서/커밋 메시지에 하드코딩하지 않는다. Ollama·RAG API의 `api_key`는 `EMPTY`로 두고(외부 호출 없음), JWT 서명키는 `tools/.app_secret`(0600, gitignore)에 두며 코드에 박지 않는다. data05 검색 키는 서버의 보호 파일(600)에만 둔다(설정에는 파일 경로만). 실계정이 들어가는 환경변수(`APP_ADMINS`·알림 토큰 등)는 gitignore된 `tools/ecosystem.local.js`/`.env`로 주입하고, 커밋되는 `deploy/ecosystem.*.config.js`에는 비워 둔다(선택적 폴백 Open WebUI를 쓸 경우 `docker-compose.yml` 환경변수도 동일). 실수로 커밋된 비밀은 무효화(rotate) 후 히스토리에서 제거한다.
 
-> [!note] 단일 진실원천은 항상 버전관리
-> 마크다운 볼트(`KEI-행정가이드/`)는 단일 진실원천이므로 **항상** 버전관리한다. 제외 대상은 생성물·캐시·비밀·대용량 바이너리뿐이다. 한글 파일명은 `git config core.quotepath false`로 다룬다. 협업 규약은 [09-contributing.md](09-contributing.md) 참조.
+> [!note] 단일 진실원천은 공개 git 밖에서 보관
+> 마크다운 볼트(`KEI-행정가이드/`)는 단일 진실원천이지만 내부 규정이라 **공개 레포에 두지 않는다**(gitignore, 2026-06-19 히스토리 제거 — [SECURITY.md](../SECURITY.md)). 동기화는 Syncthing, 보관은 일일 백업([10 운영](10-operations.md) §10.5). 레포에서 제외하는 것은 볼트·생성물·캐시·비밀·대용량 바이너리다. 한글 파일명은 `git config core.quotepath false`로 다룬다. 협업 규약은 [09-contributing.md](09-contributing.md) 참조.
 
 ---
 
@@ -277,4 +280,4 @@ tools/.feedback_signals.json
 
 ---
 
-최종 수정: 2026-06-21
+최종 수정: 2026-12-14 (data05 검색·키 파일·포트·볼트 보관 서술 반영)

@@ -22,10 +22,12 @@ flowchart LR
     subgraph Pipe["변환·색인 파이프라인 (tools/)"]
         C1["01 변환<br/>HWP → MD (H2Orestart/VLM)"]
         C2["02 청킹·임베딩<br/>제N조 청킹 + 별표 1급 + 하위청킹 + KURE-v1"]
-        DB["벡터DB: Chroma<br/>collection: kei_regs"]
+        DB["벡터DB: Chroma<br/>collection: kei_regs<br/>(운영에선 강등 경로)"]
     end
 
-    subgraph Brain["[뇌] Next.js + TDS (web/)"]
+    KB["검색 제공자: data05 지식 서버<br/>(운영 검색 후보, 2026-12-14~)"]
+
+    subgraph Brain["[뇌] Next.js (web/)"]
         Q["관계 그래프 · 둘러보기 · 문서"]
     end
 
@@ -36,7 +38,9 @@ flowchart LR
 
     V --> C1 --> C2 --> DB
     V --> Q
-    DB --> R --> L
+    KB --> R
+    DB -.강등.-> R
+    R --> L
 
     ZT(["Cloudflare Zero Trust<br/>(사내 전용 · 온프레미스)"]) -.감싼다.-> Brain
     ZT -.감싼다.-> Asst
@@ -53,15 +57,17 @@ flowchart LR
 | **청킹** (Chunking) | 긴 문서를 검색·임베딩하기 좋은 작은 단위(청크)로 자르는 것. 청크가 곧 검색 결과의 최소 단위가 된다. | 본 프로젝트는 **고정 길이 청킹을 금지**한다. → [04-pipeline.md](04-pipeline.md), `../tools/02_chunk_and_embed.py` |
 | **제N조 청킹** (Article-level chunking) | 규정 원문을 **조문 1개 = 청크 1개**로 자르는 본 프로젝트의 청킹 규칙. 정규식 `(?=^\s*제\s*\d+\s*조)`로 분할한다. 한 조 = 한 의미 단위이므로 출처를 `[규정명 제N조]`로 깔끔히 달 수 있다. | `02_chunk_and_embed.py`의 `regulation` 처리. → [adr/0002-article-level-chunking.md](adr/0002-article-level-chunking.md) |
 | **벡터DB** (Vector Database) | 임베딩 벡터를 저장하고, 질의 벡터와 가까운 것을 빠르게 찾아주는 DB. | 본 프로젝트는 Chroma 사용. |
-| **Chroma** | 본 프로젝트가 쓰는 벡터DB. `PersistentClient(path)`로 로컬 디스크에 저장, collection 이름은 **`kei_regs`**, 거리 측정은 메타 `hnsw:space=cosine`(코사인). | `tools/chroma/`는 `.gitignore` 대상. → `../tools/02_chunk_and_embed.py` |
+| **Chroma** | 본 프로젝트가 쓰는 벡터DB. `PersistentClient(path)`로 로컬 디스크에 저장, collection 이름은 **`kei_regs`**, 거리 측정은 메타 `hnsw:space=cosine`(코사인). 2026-12-14(v1.16.0)부터 운영 검색 후보는 data05 지식 서버가 내고, Chroma는 강등(legacy) 경로·테스트 API 기본 검색이다. | `tools/chroma/`는 `.gitignore` 대상. → `../tools/02_chunk_and_embed.py` |
+| **검색 제공자** (`RAG_SEARCH_PROVIDER`) | 검색 후보를 어디서 받을지 고르는 설정. `legacy` = 로컬 Chroma(KURE-v1 밀집 + 리랭커), `kurev2` = 사내 **data05 지식 서버(adminkb)** REST. 후보 뒤의 근거 구성·게이트·출처 표기는 같은 코드다. | 코드 기본 `legacy`, 운영 `kurev2`(2026-12-14~). 장애 시 legacy 강등. → [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) |
+| **에이전트 답변** (Agent answer) | 운영 채팅의 답변 경로. 1차 근거로 시작해 점검 턴(빈 항목만 읽기 전용 도구로 보충) → 최종 답변 턴 → 검증 턴을 거친다. 같은 GGUF의 32K 별칭을 전용 Ollama(`127.0.0.1:11438`)에서 돌린다. | 플래그 `agent_chat`. → [74-에이전트-답변.md](74-에이전트-답변.md) |
 | **Ollama** | 본 프로젝트가 **실제로** LLM을 서빙하는 데 쓰는 추론 엔진. **OpenAI 호환 API**를 제공하므로 클라이언트가 OpenAI SDK 그대로 붙는다. 실측은 **격리 Ollama v0.31.1**(PM2 `kei-ollama-v031`, ctx 8K), 주소 `http://127.0.0.1:11436/v1`. | 모델은 일반 instruct(`Qwen3.5-9B` Q4_K_M, GGUF, unsloth). 코더/VL 모델 아님. ⚠ 공유 Ollama(`11434`, v0.24.0, 동료 운용)는 미사용. → [06-deployment.md](06-deployment.md) |
 | **vLLM** | LLM을 빠르게 서빙하는 추론 엔진. OpenAI 호환 API를 제공한다. 설계 단계의 후보였으나 **실측 환경에서는 Ollama가 구동 중**이라 현재는 대안 표기다. | 채택 시 색인·모델 ID는 그대로 두고 서빙 엔진만 교체 가능. → [06-deployment.md](06-deployment.md) |
 | **OpenAI 호환 API** | OpenAI의 `/v1/models`, `/v1/chat/completions` 같은 엔드포인트 규격을 그대로 따르는 API. 덕분에 Ollama, 우리 RAG API, (선택적) Open WebUI가 표준 인터페이스로 연결된다. | `api_key=EMPTY`로 호출(인증은 망/Zero Trust가 담당). → `../tools/04_rag_api.py` |
 | **KURE-v1** (`nlpai-lab/KURE-v1`) | 본 프로젝트의 **기본 임베딩 모델**. 한국어 규정 검색 품질을 우선해 선택했다. 양자화하지 않고 사내 GPU에서 구동. | 02와 03/04의 임베딩 모델은 **반드시 동일**해야 함. → [adr/0001-embedding-kure-v1.md](adr/0001-embedding-kure-v1.md) |
 | **BGE-M3** (`BAAI/bge-m3`) | 임베딩 모델 **대안**. KURE-v1 대비 검증이 필요할 때 비교 후보로 둔다. | 채택 모델을 바꾸면 색인을 다시 만들어야 함. → [adr/0001-embedding-kure-v1.md](adr/0001-embedding-kure-v1.md) |
-| **[뇌] Next.js + TDS 앱** (`web/`) | 마크다운 볼트를 정적 export(`output:export` → `out/`)로 빌드한 **Next.js 14 + Toss Design System** 앱. 한 앱에 **LLM(`/` RAG 채팅) · 둘러보기(`/browse`) · 관계 그래프(`/graph`)** 를 통합한다. 이전 **Quartz를 대체**했다. | ⚠️ 빌드는 반드시 **nvm Node 22**(기본 node18은 docdata emit 조용히 실패 → 드로어 깨짐). → [06-deployment.md](06-deployment.md), [design-system.md](design-system.md) |
+| **[뇌] Next.js 앱** (`web/`) | 마크다운 볼트를 정적 export(`output:export` → `out/`)로 빌드한 **Next.js 14** 앱(디자인은 2026-12-14부터 v4 회색 — docs/76 §11·§12. TDS는 2026-07 제거, docs/37). 한 앱에 **LLM(`/` 질문하기) · 문서 찾기(`/browse` — 문서·서식·그래프 탭)** 를 통합한다. 이전 **Quartz를 대체**했다. | ⚠️ 빌드는 반드시 **nvm Node 22**(기본 node18은 docdata emit 조용히 실패 → 드로어 깨짐). → [06-deployment.md](06-deployment.md), [design-system.md](design-system.md) |
 | **백링크** (Backlink) | "이 노트를 링크한 다른 노트들"의 역방향 목록. 위키링크 `[[...]]`로 연결된 문서끼리 양방향 관계를 드러낸다. | 가이드↔규정 연결 탐색에 유용. 파이프라인(`01b`/`01e`/`01g`)이 만든 링크가 곧 그래프 엣지. |
-| **관계 그래프** (Graph view) | 노트를 점, 링크를 선으로 그린 시각화(`web/` `/graph`). 규정·가이드·용어·시스템이 어떻게 얽혀 있는지 한눈에 보여준다. | **주의:** [LLM]의 채팅은 이 그림을 읽지 않는다. 채팅은 텍스트+임베딩 검색으로 답한다. |
+| **관계 그래프** (Graph view) | 노트를 점, 링크를 선으로 그린 시각화(`web/` 문서 찾기의 그래프 탭 — 옛 `/graph`는 리다이렉트). 규정·가이드·용어·시스템이 어떻게 얽혀 있는지 한눈에 보여준다. | **주의:** [LLM]의 채팅은 이 그림을 읽지 않는다. 채팅은 텍스트+임베딩 검색으로 답한다. |
 | **Cloudflare Zero Trust** | 사내 전용 접근을 강제하는 보안 경계. 두 화면([뇌]·[LLM]) 모두 이 뒤에 둔다. 인증된 사내 사용자만 도달할 수 있게 한다. | 내부 규정이므로 어떤 화면도 인터넷에 공개하지 않는다. → [07-security-governance.md](07-security-governance.md), [adr/0005-on-prem-zero-trust.md](adr/0005-on-prem-zero-trust.md) |
 | **H2Orestart** | LibreOffice에 HWP/HWPX 읽기를 추가하는 확장(`.oxt`). `hwp-hwpx-parser`로 표/별표가 깨질 때, LibreOffice로 PDF 변환하는 우회 경로에서 쓴다. | `ebandal/H2Orestart` 릴리스의 oxt를 `unopkg add`. → [04-pipeline.md](04-pipeline.md), `../deploy/setup_ubuntu_hwp.sh` |
 | **VLM** (Vision-Language Model) | 이미지(PDF 페이지)를 보고 텍스트/표를 추출하는 멀티모달 모델. 표가 깨진 페이지를 PDF로 만들어 VLM에 넘겨 **표만 마크다운으로 재추출**하는 보조 경로에 사용. | 사용 모델: `Qwen2.5-VL`. 본 변환의 최후 수단. → [04-pipeline.md](04-pipeline.md) |
@@ -106,7 +112,8 @@ flowchart LR
 | 표 재추출 VLM | `Qwen2.5-VL` | 변환 보조 경로 |
 | 벡터 컬렉션명 | `kei_regs` | `hnsw:space=cosine` |
 | RAG API 모델 ID | `kei-admin-rag` | OpenAI 호환 등록명 |
-| 두 화면 표기 | **[뇌] Next.js+TDS(`web/`)** / **[LLM] RAG 채팅(`web/` `/`)** | 항상 이 형태로 (이전 Quartz·Open WebUI 표기는 폐기) |
+| 두 화면 표기 | **[뇌] Next.js(`web/`)** / **[LLM] RAG 채팅(`web/` `/`)** | 항상 이 형태로 (이전 Quartz·Open WebUI·"+TDS" 표기는 폐기) |
+| 검색 제공자 | `legacy` / `kurev2`(data05 지식 서버) | `RAG_SEARCH_PROVIDER` 값 그대로 |
 
 > [!todo] 확인 필요: 한국어 특화 LLM 대안
 > 기본 LLM의 한국어 특화 대안으로 EXAONE / Kanana 계열이 후보로 거론되었다. 실제 채택 모델의 정확한 모델 ID·버전은 도입 시점에 확정 후 본 표에 정식 표기로 추가한다.
@@ -126,4 +133,4 @@ flowchart LR
 
 ---
 
-최종 수정: 2026-06-21
+최종 수정: 2026-12-14 (검색 제공자·에이전트 답변 항목 추가, TDS 표기 정리)

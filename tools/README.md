@@ -17,9 +17,11 @@ python 02_chunk_and_embed.py --vault ../KEI-행정가이드 --db ./chroma
 python 03_rag_query.py --db ./chroma --q "법인카드로 주말에 비품 사도 되나요?"
 ```
 
+> 2026-12-14 현재(v1.16.0): 운영 RAG API의 검색 후보는 사내 data05 지식 서버(`RAG_SEARCH_PROVIDER=kurev2`)가 낸다 — 여기서 만드는 로컬 Chroma는 장애 시 강등 경로·테스트 API(9000) 기본 검색·03 CLI 디버그용이다(`../docs/75-data05-KURE-v2-검색제공자.md` §16).
+
 ## 자주 쓰는 후속 파이프라인 (전체 목록은 루트 CLAUDE.md '실행 커맨드')
 ```bash
-# 용어집 확충 — 규정 정의 조항 원문 인용(ALLOWLIST 사람 큐레이션, 88→119 용어, docs/49)
+# 용어집 확충 — 규정 정의 조항 원문 인용(ALLOWLIST 사람 큐레이션, 2026-07-16 당시 88→119 용어, docs/49)
 python 01h_defs_to_terms.py --vault ../KEI-행정가이드 [--dry]
 # 별지(서식) 분리 — HWP→ODT(한글서체→나눔 치환+줄간격 ×0.87 보정)→PDF → 별지별 분리 PDF(web/public/forms-pdf/)+PNG+원본 HWP 사본+manifest (docs/50)
 python 01p_byeolji_pdf.py [--only <stem>] [--force]
