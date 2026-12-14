@@ -1,0 +1,11 @@
+/* 페이퍼로지(Paperlogy) — © 2024 PT&(피티앤), 리디자인 이주임 · 한글 G마켓 산스 · 라틴 Montserrat.
+   SIL Open Font License 1.1 (paperlogy/OFL.txt). 굵기별 woff2를 self-host — 쓰는 굵기만 브라우저가 내려받는다.
+   ⚠ 700·800·900은 한 단 가벼운 파일(600·700·800)에 묶었다 — 페이퍼로지는 같은 굵기에서 Pretendard보다 한 단 두꺼워,
+   기존 컴포넌트의 font-weight 값(700·800 다수)을 그대로 두고 눈에 보이는 굵기만 맞춘다(docs/76 §9). */
+@font-face { font-family: "Paperlogy"; font-style: normal; font-weight: 300; font-display: swap; src: url(./paperlogy/Paperlogy-300.woff2) format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-style: normal; font-weight: 400; font-display: swap; src: url(./paperlogy/Paperlogy-400.woff2) format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-style: normal; font-weight: 500; font-display: swap; src: url(./paperlogy/Paperlogy-500.woff2) format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-style: normal; font-weight: 600; font-display: swap; src: url(./paperlogy/Paperlogy-600.woff2) format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-style: normal; font-weight: 700; font-display: swap; src: url(./paperlogy/Paperlogy-600.woff2) format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-style: normal; font-weight: 800; font-display: swap; src: url(./paperlogy/Paperlogy-700.woff2) format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-style: normal; font-weight: 900; font-display: swap; src: url(./paperlogy/Paperlogy-800.woff2) format("woff2"); }

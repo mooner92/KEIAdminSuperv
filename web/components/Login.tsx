@@ -3,13 +3,15 @@ import { api, ApiError, type User } from "../lib/api";
 import { track, setTrackAuthed } from "../lib/track";
 import { useFlag } from "../lib/flags";
 import HorongMark from "./common/HorongMark";
+import { RETURNING_KEY } from "../lib/site";
 import styles from "./Login.module.css";
 
 /** 로그인 / 회원가입 — 사내 전용. 성공 시 onAuthed(user).
  * 가입 정책(docs/29 §3): ID = KEI 이메일(@kei.re.kr) 고정, 6자리 코드 인증 후 활성.
  * 흐름: register(이메일+비번) → 코드 입력 단계 → verify 성공 시 로그인.
- * embedded(docs/36): 랜딩 섹션에 카드로 임베드 — autoFocus 금지(로드 즉시 최하단 점프 방지). */
-export default function Login({ onAuthed, embedded }: { onAuthed: (u: User) => void; embedded?: boolean }) {
+ * embedded(docs/36): 랜딩 섹션에 카드로 임베드 — autoFocus 금지(로드 즉시 최하단 점프 방지).
+ * tone="glass"(docs/76): 소개 페이지의 유리 장면 위에 얹는 흰 글씨 유리 카드(브랜드 줄 숨김). */
+export default function Login({ onAuthed, embedded, tone }: { onAuthed: (u: User) => void; embedded?: boolean; tone?: "glass" }) {
   const approval = useFlag("signup_approval"); // 관리자 승인제(docs/36 §10) — 이메일 코드 대신 승인 대기
   const [mode, setMode] = useState<"login" | "register" | "verify" | "pending">("login");
   const [username, setUsername] = useState("");
@@ -25,6 +27,8 @@ export default function Login({ onAuthed, embedded }: { onAuthed: (u: User) => v
   const authed = (u: User) => {
     setTrackAuthed(true);
     if (embedded) track("login_via_landing");
+    // 다음 방문(세션 만료 뒤)에 소개 페이지가 로그인 서랍을 바로 연다(docs/76 §로그인)
+    try { localStorage.setItem(RETURNING_KEY, "1"); } catch { /* 사생활 모드 등 — 무시 */ }
     onAuthed(u);
   };
 
@@ -86,7 +90,7 @@ export default function Login({ onAuthed, embedded }: { onAuthed: (u: User) => v
   };
 
   return (
-    <div className={embedded ? styles.wrapEmbedded : styles.wrap}>
+    <div className={`${embedded ? styles.wrapEmbedded : styles.wrap}${tone === "glass" ? ` ${styles.glass}` : ""}`}>
       <div className={styles.card}>
         <div className={styles.brand}>
           <HorongMark size={24} /> 호롱 <span style={{fontSize:11.5,fontWeight:600,color:"var(--color-text-tertiary)"}}>KEI 행정 가이드</span>

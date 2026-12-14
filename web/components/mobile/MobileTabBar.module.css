@@ -1,30 +1,34 @@
-/* 모바일 하단 탭바(docs/54 v2) — 시맨틱 토큰만(다크모드 호환). 데스크톱에선 통째로 숨김. */
-.bar { display: none; } /* 데스크톱 숨김 — 유리 재질·활성색은 ≤640px 블록(호롱 06 반영) */
+/* 모바일 하단 탭바(docs/54 v2 → v4 docs/76 §11) — 화면 아래에 뜬 알약 하나. 데스크톱에선 통째로 숨김.
+   nav 상자는 화면 맨 아래에 붙여 두고(탭바 하단 고정 계약), 알약은 그 안에서 10px 띄운다.
+   ⚠ 흐림(backdrop-filter) 없이 불투명 — 스크롤마다 흐림을 다시 계산하지 않게(docs/76 §10). */
+.bar { display: none; }
 
 @media (max-width: 640px) {
   .bar {
-    display: flex;
+    display: block;
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; /* 바텀시트(65~70)보다 아래 */
-    height: var(--m-tab-h, 58px);
-    padding-bottom: env(safe-area-inset-bottom); /* 웹앱(Expo 래핑) 홈 인디케이터 대비 */
-    /* 반투명 재질(apple-design §12) — 콘텐츠가 아래로 비쳐 계층 전달 + 밝은 상단 엣지(빛 캐치) */
-    background: color-mix(in srgb, var(--color-surface) 74%, transparent);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    backdrop-filter: blur(18px) saturate(160%);
-    border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    height: var(--m-tab-h, 76px);
+    padding: 0 14px calc(10px + env(safe-area-inset-bottom)); /* 웹앱(Expo 래핑) 홈 인디케이터 대비 */
+    pointer-events: none; /* 알약 밖 빈 곳은 아래 콘텐츠로 통과 */
   }
-  /* 투명도 줄이기 선호 시 불투명 폴백(가독 우선 — apple §14) */
-  @media (prefers-reduced-transparency: reduce) {
-    .bar { background: var(--color-surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .pill {
+    pointer-events: auto;
+    height: 58px;
+    display: flex; align-items: stretch; gap: 4px; padding: 5px;
+    border-radius: var(--radius-pill);
+    background: var(--color-bg);
+    box-shadow: var(--shadow-float);
   }
   .tab {
-    flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 2px; color: var(--color-text-tertiary); text-decoration: none;
+    flex: 1 1 0; display: flex; flex-direction: row; align-items: center; justify-content: center;
+    gap: 7px; border-radius: var(--radius-pill);
+    color: var(--color-text-tertiary); text-decoration: none;
     -webkit-tap-highlight-color: transparent;
+    transition: var(--transition-ui);
   }
-  .icon { font-size: 20px; line-height: 1; }
-  .label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.01em; }
-  .on { color: #c9530b; font-weight: 800; }
-[data-theme="dark"] .on { color: #f5a24a; }
+  .icon { display: inline-flex; line-height: 1; }
+  .label { font-size: 13px; font-weight: 500; }
+  /* 지금 탭 = 잉크 알약(데스크톱 사이드바 활성과 같은 문법) */
+  .on { background: var(--color-ink-pill); color: var(--color-on-ink-pill); }
+  .on .label { font-weight: 600; }
 }

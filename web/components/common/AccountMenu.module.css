@@ -3,14 +3,14 @@
 .avatar {
   width: 34px; height: 34px; border-radius: 999px; border: none; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--hr-grad-leaf); color: #fff; font-size: 14px; font-weight: 800;
+  background: var(--color-primary); color: var(--color-on-primary); font-size: 14px; font-weight: 700;
   transition: var(--transition-ui);
 }
-.avatar:hover { filter: brightness(1.05); box-shadow: 0 0 0 3px rgba(46, 156, 102, 0.25); }
+.avatar:hover { box-shadow: 0 0 0 3px var(--color-primary-weak); }
 .pop {
-  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: 260px;
-  background: var(--color-surface); border: 1px solid var(--color-border);
-  border-radius: 18px; box-shadow: var(--shadow-pop); padding: 8px;
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 60; width: 264px;
+  background: var(--color-bg); border: none;
+  border-radius: 22px; box-shadow: var(--shadow-float); padding: 8px;
   animation: acctPop 0.16s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 @keyframes acctPop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
@@ -18,12 +18,12 @@
 .avatarLg {
   width: 40px; height: 40px; border-radius: 999px; flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--hr-grad-leaf); color: #fff; font-size: 16px; font-weight: 800;
+  background: var(--color-primary); color: var(--color-on-primary); font-size: 16px; font-weight: 700;
 }
 .headInfo { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .email { font-size: 13px; font-weight: 700; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adminTag {
-  align-self: flex-start; font-size: 10.5px; font-weight: 800; color: #fff;
+  align-self: flex-start; font-size: 10.5px; font-weight: 800; color: var(--color-on-primary);
   background: var(--color-primary); border-radius: 999px; padding: 1px 8px;
 }
 .role { align-self: flex-start; font-size: 11px; color: var(--color-text-tertiary); }

@@ -221,10 +221,13 @@ export function loadChangelog(): ChangelogEntry[] {
         if (i > 0) meta[ln.slice(0, i).trim()] = ln.slice(i + 1).trim().replace(/^["']|["']$/g, "");
       }
       if (meta.type !== "changelog" || !meta["제목"] || !meta["날짜"] || !meta["요약"]) continue;
-      if (meta["상태"] === "초안") continue;   // 개정 반영 자동 초안 — 관리자 게시 전엔 비공개
+      // 개정 반영 자동 초안 — 관리자 게시 전엔 비공개. 미리보기 빌드만 CHANGELOG_SHOW_DRAFTS=1로 초안을 '[초안]' 표시와 함께 보인다
+      // (운영 빌드는 이 변수를 두지 않는다 — 운영에 없는 기능의 안내가 먼저 나가지 않게).
+      const draft = meta["상태"] === "초안";
+      if (draft && process.env.CHANGELOG_SHOW_DRAFTS !== "1") continue;
       out.push({
         id: f.replace(/\.md$/, ""),
-        제목: meta["제목"], 날짜: meta["날짜"], 분류: meta["분류"] || "개선",
+        제목: (draft ? "[초안] " : "") + meta["제목"], 날짜: meta["날짜"], 분류: meta["분류"] || "개선",
         요약: meta["요약"], 관련페이지: meta["관련페이지"] || null,
         body: m[2].trim(),
       });

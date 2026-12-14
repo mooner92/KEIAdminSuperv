@@ -31,6 +31,7 @@ export const getStaticProps: GetStaticProps<{ counts: LandingCounts; journeys: J
     guides: docs.filter((d) => d.section === "가이드").length,
     terms: docs.filter((d) => d.section === "용어집").length,
     reviewed: docs.filter((d) => d.reviewed === "검수완료").length,
+    journeys: journeys.length,
   };
   // ⛔ docs(588건 목록)는 props로 내보내지 않는다 — `/`는 로그인 게이트의 공개 허용목록이라
   //    비로그인 방문자에게 문서 카탈로그가 통째로 나갔다(2차 스캔 F3, docs/65 §5).

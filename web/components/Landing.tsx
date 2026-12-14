@@ -1,269 +1,74 @@
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Login from "./Login";
 import { type User } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { CORPUS_AS_OF, SITE_NAME } from "../lib/site";
+import { CORPUS_AS_OF, RETURNING_KEY } from "../lib/site";
+import { createGlass, type GlassRenderer, type Scene } from "./landing/glass";
+import {
+  blurLampScene, clamp, conceptScene, dropsScene, ease, finalScene, goalScene, heroScene, howScene, lerp, pillarScene, win,
+} from "./landing/scenes";
 import styles from "./Landing.module.css";
 
-// 소개(랜딩) 페이지(docs/36, flag landing_page) — x.ai 스타일 스크롤 내러티브.
-// variant="full": /about (SSG, 6섹션 + ScrollRail)
-// variant="home": 비로그인 '/' 컴팩트 히어로(로그인 카드 우선 — 세션 만료 사용자 마찰 최소)
-// ⛔ 데모는 전부 새니타이즈 목업(§5 폴백 ③) — 실규정 텍스트·수치 0. 실영상은 P3(사내 배포 채널).
+// 소개(랜딩) 페이지 — '유리'(docs/76, 2026-12-14부터 회색 §12). polpharmabiologics.com의 흐름을 따른다:
+// 스크롤에 붙은 무대(sticky) 위에서 유리 구슬이 모이고 흩어지고, 유리 타일 안으로 호롱불이 떠오른다.
+// variant="home": 비로그인 '/'(로그인 서랍 + 마지막 섹션 로그인 카드)
+// variant="full": /about(로그인 폼 없음 — '/'로 보내는 버튼만)
+// ⛔ 실규정 텍스트·수치 0 — 숫자는 빌드타임 볼트 집계(counts)와 문서 기준일뿐.
+// ⛔ 비로그인 화면에 앱 메뉴를 두지 않는다(사용자 요청, docs/47) — 내비 알약은 이 페이지 안의 구간 이동이다.
 
-export type LandingCounts = { regs: number; guides: number; terms: number; reviewed: number };
+export type LandingCounts = { regs: number; guides: number; terms: number; reviewed: number; journeys?: number };
 
-// 예시 질문 — 배속 영상은 텍스트를 못 읽으니 학습은 칩이 담당(리뷰 확정). 값·기한 없는 질문만.
-const EXAMPLES = ["출장 여비 정산은 어떻게 하나요?", "연차휴가는 어떻게 신청하나요?", "법인카드 사용 원칙이 궁금해요"];
+const PILLARS = [
+  { tab: "근거 표기", h: "근거부터", p: "모든 답변에 규정명과 조문이 달립니다. 근거 패널에서 원문을 바로 열어 확인하세요." },
+  { tab: "지어내지 않기", h: "모르면 모른다고", p: "문서에서 확인되지 않으면 지어내지 않고, “규정에서 확인되지 않습니다”라고 답합니다." },
+  { tab: "최신 문서", h: "늘 최신 문서로", p: `문서 기준일(${CORPUS_AS_OF})을 밝혀 둡니다. 개정된 규정은 새 문서로 반영합니다.` },
+  { tab: "사내 전용", h: "사내에서만", p: "문서와 대화 기록은 원내 서버에만 둡니다. KEI 임직원 계정으로만 씁니다." },
+];
+const PILL_MS = 6500;
 
-/** IO 리베일 — prefers-reduced-motion이면 CSS가 애니메이션 자체를 정의하지 않는다(§7) */
-function useReveal(root: React.RefObject<HTMLDivElement>) {
-  useEffect(() => {
-    const els = root.current?.querySelectorAll("[data-reveal]");
-    if (!els?.length) return;
-    const io = new IntersectionObserver(
-      (ents) => ents.forEach((e) => {
-        if (!e.isIntersecting) return;
-        const el = e.target;
-        // 이중 rAF: 초기 상태(opacity 0)가 최소 1프레임 페인트된 뒤 .vis — 빠른 기기에서
-        // 마운트와 같은 프레임에 .vis가 붙어 전환이 통째로 생략되는 레이스 방지(docs/46 §2-9)
-        requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add(styles.vis)));
-      }),
-      { threshold: 0.15 }
-    );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [root]);
+const STEPS: { t: string; rows: string[] }[] = [
+  { t: "질문 이해", rows: ["행정 용어를 몰라도 평소 말로 물어보면 됩니다", "자주 묻는 상황은 시작 칩으로 바로 물어봅니다", "대화 기록은 계정별로 보관됩니다"] },
+  { t: "문서 찾기", rows: ["규정·업무 가이드·서식·행정 용어를 함께 찾습니다", "질문에 맞는 조문을 골라냅니다", "관련 규정·가이드·서식으로 이어 봅니다"] },
+  { t: "근거 맞춰 보기", rows: ["찾은 대목이 질문에 맞는지 다시 봅니다", "금액·한도가 나오면 원문 확인을 안내합니다", "근거가 없으면 “규정에서 확인되지 않습니다”라고 답합니다"] },
+  { t: "답변과 출처", rows: ["절차를 순서대로 정리합니다", "문장마다 [규정명 제N조] 출처를 답니다", "근거 패널에서 원문과 서식으로 바로 이어집니다"] },
+];
+
+function Arrow() {
+  return <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden><path d="M2 7h10M8 3l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+function FlameIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 36 36" aria-hidden>
+      <path d="M18 3.2c5 6.6 10.6 11.6 10.6 18.6a10.6 10.6 0 0 1-21.2 0C7.4 14.8 13 9.8 18 3.2Z" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M18 15.2c2.3 3 4.6 5.1 4.6 8.3a4.6 4.6 0 0 1-9.2 0c0-3.2 2.3-5.3 4.6-8.3Z" fill="currentColor" />
+    </svg>
+  );
+}
+function Logo() {
+  return (
+    <svg viewBox="0 0 34 34" width="34" height="34" aria-hidden>
+      <rect x="1" y="1" width="32" height="32" rx="10" fill="currentColor" opacity=".14" />
+      <path d="M17 5.5c4.4 5.7 9.2 10 9.2 16.2a9.2 9.2 0 0 1-18.4 0C7.8 15.5 12.6 11.2 17 5.5Z" fill="currentColor" />
+      <path d="M17 16c1.9 2.5 3.8 4.2 3.8 6.8a3.8 3.8 0 0 1-7.6 0c0-2.6 1.9-4.3 3.8-6.8Z" fill="var(--lp-flame)" />
+    </svg>
+  );
 }
 
-/** 공용 rAF 스크롤(easeOutCubic) — 네이티브 smooth는 OS '동작 줄이기'에서 즉시 점프로 강등되고
- * 크롬 mandatory 스냅과도 간섭하므로, 스냅을 잠시 끄고 직접 굴린다(docs/47 v2). */
-function animateScrollTo(el: HTMLElement, to: number, dur: number, onDone?: () => void) {
-  const from = el.scrollTop;
-  const prevSnap = el.style.scrollSnapType;
-  el.style.scrollSnapType = "none";
-  const t0 = performance.now();
-  const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+/** 스크롤 컨테이너를 rAF(easeOutCubic)로 굴린다 — 동작 줄이기면 바로 이동 */
+function scrollBox(el: HTMLElement, to: number) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { el.scrollTop = to; return; }
+  const from = el.scrollTop, t0 = performance.now(), dur = 900;
   const step = (now: number) => {
     const k = Math.min(1, (now - t0) / dur);
-    el.scrollTop = from + (to - from) * ease(k);
+    el.scrollTop = from + (to - from) * (1 - Math.pow(1 - k, 3));
     if (k < 1) requestAnimationFrame(step);
-    else { el.style.scrollSnapType = prevSnap; onDone?.(); }
   };
   requestAnimationFrame(step);
 }
 
-/** 슬라이드 휠(docs/47 v2) — 마우스 휠 1틱(~120px)은 CSS 스냅 임계(슬라이드 절반)를 못 넘어
- * 스냅백된다. 휠을 가로채 한 틱 = 한 슬라이드로 넘긴다(스코어보드 느낌). 터치·키보드는 네이티브 스냅.
- * mandatory 스냅일 때만 개입(낮은 화면 proximity·모바일 일반 스크롤에선 비개입). */
-function useSlideWheel(root: React.RefObject<HTMLDivElement>, enabled: boolean) {
-  useEffect(() => {
-    const el = root.current;
-    if (!enabled || !el) return;
-    let animating = false;
-    // 자체 rAF 애니메이션(easeOutCubic) — 이유(실측 확정):
-    // ① 네이티브 scrollTo(smooth)는 OS '동작 줄이기'에서 브라우저가 즉시 점프로 강등 → '번쩍'.
-    //    점수판 전환은 명시적 제품 결정이라 기기 설정과 무관하게 항상 동일하게 재생한다.
-    // ② 크롬은 mandatory 스냅 컨테이너에서 smooth를 스냅이 가로채는 이슈가 있어,
-    //    애니메이션 동안 스냅을 잠시 끈다(종료 시 정확히 스냅점에 착지시키므로 재보정 없음).
-    const animateTo = (to: number) => {
-      animating = true;
-      animateScrollTo(el, to, 620, () => {
-        window.setTimeout(() => { animating = false; }, 60); // 관성 휠 잔여 이벤트 흡수
-      });
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) return; // 핀치 줌(Ctrl+휠)은 브라우저에 양보
-      // 폴백 모드(낮은 화면 proximity·모바일 스냅 해제) 비개입 — 단 애니메이션 중엔 계속 가로챔
-      if (!animating && !getComputedStyle(el).scrollSnapType.includes("mandatory")) return;
-      e.preventDefault();
-      if (animating || Math.abs(e.deltaY) < 10) return;
-      const h = el.clientHeight;
-      const cur = Math.round(el.scrollTop / h);
-      const max = Math.round((el.scrollHeight - h) / h);
-      const next = Math.min(max, Math.max(0, cur + (e.deltaY > 0 ? 1 : -1)));
-      if (next === cur) return;
-      animateTo(next * h);
-    };
-    // window 레벨 — 여백·로그인 카드 등 페이지 어디서 굴려도 슬라이드 동작(사용자 요청).
-    // 이 페이지는 자체 스크롤이 없어 가로챌 다른 스크롤이 없다. 언마운트 시 해제.
-    window.addEventListener("wheel", onWheel, { passive: false });
-    return () => window.removeEventListener("wheel", onWheel);
-  }, [root, enabled]);
-}
-
-/** 섹션 아이브로 — SpaceX식 모노 넘버링 + 컬러 모먼트 포인트 색(docs/46) */
-function Eyebrow({ tone, num, children }: { tone: string; num?: string; children: React.ReactNode }) {
-  return (
-    <p className={`${styles.eyebrow} ${styles[tone]}`}>
-      {num ? <span className={styles.eyebrowNum}>{num}</span> : null}
-      {children}
-    </p>
-  );
-}
-
-/** 관계 그래프 미니 비주얼 — 노드·엣지 SVG(정적, 커밋 가능). 우리의 가장 강한 시각 자산. */
-function GraphVisual() {
-  const nodes = [
-    { x: 90, y: 60, r: 15, a: "규정" }, { x: 200, y: 40, r: 10, a: "가이드" },
-    { x: 250, y: 120, r: 13, a: "규정" }, { x: 150, y: 130, r: 18, a: "규정" },
-    { x: 60, y: 150, r: 9, a: "용어집" }, { x: 300, y: 70, r: 8, a: "시스템" },
-  ];
-  const edges = [[0, 3], [0, 1], [3, 2], [3, 4], [1, 2], [2, 5], [1, 5]];
-  const col = (a: string) => `var(--accent-${a})`;
-  return (
-    <div className={styles.graphViz} aria-hidden>
-      <svg viewBox="0 0 340 180" width="100%" height="100%">
-        {edges.map(([a, z], i) => (
-          <line key={i} x1={nodes[a].x} y1={nodes[a].y} x2={nodes[z].x} y2={nodes[z].y}
-            stroke="var(--color-border-strong)" strokeWidth="1.5" />
-        ))}
-        {nodes.map((nd, i) => (
-          <circle key={i} cx={nd.x} cy={nd.y} r={nd.r} fill={col(nd.a)} opacity="0.9" />
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-/** 채팅 실사용 목업 — UI 형태만 재현(커밋 가능). 답변·출처는 자리표시 문구다. */
-function ChatMockup() {
-  return (
-    <figure className={styles.mock} aria-label="채팅 사용 예시 화면(목업)">
-      <div className={styles.mockBar}><span /><span /><span /><i className={styles.mockTitle}>KEI 행정 가이드 — 질문하기</i></div>
-      <div className={styles.mockBody}>
-        <p className={styles.mockUser}>출장 여비 정산은 어떻게 하나요?</p>
-        <div className={styles.mockBot}>
-          <p>여비 정산 절차를 문서 근거와 함께 단계별로 안내해요. 금액·한도 같은 수치는 아래 근거의 원문에서 바로 확인할 수 있어요.<span className={styles.mockCursor} aria-hidden /></p>
-          <div className={styles.mockChips}>
-            <span className={styles.mockChip}>📜 규정명 제N조</span>
-            <span className={styles.mockChip}>📘 업무 가이드</span>
-          </div>
-          <p className={styles.mockDisclaim}>답변은 참고용이에요 — 최종 확인은 원문으로.</p>
-        </div>
-      </div>
-      <figcaption className={styles.mockCaption}>질문 → 근거가 달린 답변 → 원문 확인 (화면 예시)</figcaption>
-    </figure>
-  );
-}
-
-/** 소개 슬라이드(히어로+01~04) — 통합 홈('/')과 /about이 공유(docs/47 §7 디자인 통일).
- * ctas: /about 히어로에만 CTA 버튼(시작하기 점프)을 끼워 넣는 슬롯. */
-function IntroSlides({ counts, ctas }: { counts?: LandingCounts; ctas?: React.ReactNode }) {
-  return (
-    <>
-          {/* 히어로 */}
-          <header className={styles.mHero}>
-            <p className={styles.heroKicker} data-reveal>
-              <span className={styles.liveDot} aria-hidden />
-              {SITE_NAME} · KEI 임직원 전용
-            </p>
-            <h1 className={styles.mTitle} data-reveal>
-              물어보면,
-              <br />
-              <span className={styles.heroGrad}>문서가 답합니다.</span>
-            </h1>
-            <p className={styles.mLead} data-reveal>
-              "이 업무, 어떻게 처리하지?" — 행정 문서를 근거로 답하는 행정 도우미.
-              <br />모든 답변에 <b>[규정명 제N조]</b> 출처가 달립니다.
-            </p>
-            <div className={styles.exampleChips} data-reveal aria-label="예시 질문">
-              {EXAMPLES.map((q) => <span key={q} className={styles.exChip}>{q}</span>)}
-            </div>
-            {counts ? (
-              <p className={styles.heroMeta} data-reveal aria-label="코퍼스 규모(빌드타임 실측)">
-                {[
-                  { n: counts.regs, label: "규정 원문" },
-                  { n: counts.guides, label: "업무 가이드" },
-                  { n: counts.terms, label: "행정 용어" },
-                ].filter((x) => x.n > 0).map((x) => (
-                  <span key={x.label}>{x.label} <b>{x.n.toLocaleString()}</b></span>
-                ))}
-                <span>출처 표기 <b>100%</b></span>
-              </p>
-            ) : null}
-            {ctas}
-            <p className={styles.slideCue} aria-hidden>SCROLL ▾</p>
-          </header>
-
-          {/* 01 질문하기 */}
-          <section className={styles.mSection} data-reveal>
-            <Eyebrow tone="tBlue" num="01">질문하기</Eyebrow>
-            <h2 className={styles.h2}>말하듯 물으면, 문서가 답합니다</h2>
-            <p className={styles.lead}>어려운 행정 용어를 몰라도 괜찮아요. 평소 말하듯 물어보세요.</p>
-            <ChatMockup />
-          </section>
-
-          {/* 02 근거 */}
-          <section className={styles.mSection} data-reveal>
-            <Eyebrow tone="tGreen" num="02">근거</Eyebrow>
-            <h2 className={styles.h2}>모든 답에 근거가 달립니다</h2>
-            <p className={styles.lead}>
-              답변 옆 근거 패널에서 인용된 조문을 바로 열어볼 수 있고, 금액·한도가 나오면 원문 확인을 안내합니다.
-            </p>
-            <div className={styles.guardCard}>
-              <p className={styles.guardLabel}>그리고 가장 중요한 약속 —</p>
-              <p className={styles.guardQuote}>"해당 내용은 규정에서 확인되지 않습니다."</p>
-              <p className={styles.guardDesc}>
-                근거가 없으면 지어내지 않고 이렇게 답합니다. 아는 것과 모르는 것을 구분하는 것이 첫 번째 원칙입니다.
-              </p>
-            </div>
-          </section>
-
-          {/* 03 둘러보기 */}
-          <section className={styles.mSection} data-reveal>
-            <Eyebrow tone="tPurple" num="03">둘러보기</Eyebrow>
-            <h2 className={styles.h2}>
-              {counts ? (
-                <>규정 {counts.regs} · 가이드 {counts.guides} · 용어 {counts.terms} — 전부 연결돼 있습니다.</>
-              ) : (
-                "문서는 서로 연결돼 있어요"
-              )}
-            </h2>
-            <p className={styles.lead}>하나의 문서에서 관련 규정·가이드·서식으로 자연스럽게 이어집니다.</p>
-            <GraphVisual />
-            <div className={styles.featGrid}>
-              <div className={styles.featCard}><span className={styles.featEmoji}>📚</span><b>문서 둘러보기</b><p>분류별로 탐색하고 원문을 그대로 읽어요.</p></div>
-              <div className={styles.featCard}><span className={styles.featEmoji}>🕸</span><b>관계 그래프</b><p>서로 인용하는 문서를 연결망으로 한눈에.</p></div>
-              <div className={styles.featCard}><span className={styles.featEmoji}>📄</span><b>서식 찾기</b><p>별지 서식을 번호·이름으로 찾아 바로 이동.</p></div>
-            </div>
-          </section>
-
-          {/* 04 신뢰 */}
-          <section className={styles.mSection} data-reveal>
-            <Eyebrow tone="tOrange" num="04">신뢰</Eyebrow>
-            <h2 className={styles.h2}>믿을 수 있게 운영합니다</h2>
-            {/* 호롱 02 — 잉크 패널 신뢰 배너: 좌 약속 인용(불꽃 그라데이션 강조) + 우 통계 */}
-            <div className={styles.trustBanner}>
-              <div className={styles.trustQuote}>
-                <span className={styles.trustLabel}>가장 중요한 약속</span>
-                <p className={styles.trustText}>
-                  “규정에서 확인되지 않으면, <span className={styles.trustGrad}>지어내지 않습니다.</span>”
-                </p>
-              </div>
-              {counts ? (
-                <div className={styles.trustStats}>
-                  {[
-                    { n: counts.regs, label: "규정 원문" },
-                    { n: counts.guides, label: "업무 가이드" },
-                    { n: counts.terms, label: "행정 용어" },
-                    { n: counts.reviewed, label: "사람 검수 완료" },
-                  ].filter((s) => s.n > 0).map((s) => (
-                    <div key={s.label} className={styles.trustStat}>
-                      <b>{s.n.toLocaleString()}</b><span>{s.label}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            <p className={styles.trustNote}>
-              📑 문서 기준일 {CORPUS_AS_OF} · 답변은 참고용이며 최종 확인은 규정 원문으로 ·
-              🔒 사내 전용 — 모든 데이터는 원내 서버에만 있습니다.
-            </p>
-          </section>
-    </>
-  );
-}
+type Anchor = "top" | "what" | "pillars" | "how" | "corpus";
+const NAV: [string, Anchor][] = [["소개", "top"], ["하는 일", "what"], ["네 가지 약속", "pillars"], ["일하는 순서", "how"], ["문서 현황", "corpus"]];
 
 export default function Landing({
   variant,
@@ -272,75 +77,452 @@ export default function Landing({
 }: {
   variant: "full" | "home";
   counts?: LandingCounts;
-  /** 비로그인 게이트에서 로그인 성공 시 채팅으로 전환. /about에서는 미로그인 시에만 폼 노출 */
+  /** 비로그인 '/'에서 로그인 성공 시 채팅으로 전환 */
   onAuthed?: (u: User) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  useReveal(rootRef);
-  useSlideWheel(rootRef, true); // 두 변형 모두 슬라이드(docs/47 §7 통일)
-  // 로그인 여부는 공유 AuthContext에서(단일 출처) — /about start 섹션의 '이미 로그인됨/폼' 분기용.
-  // ready 이전엔 undefined(자리표시)로 둬 하이드레이션 안전.
+  const navRef = useRef<HTMLElement>(null);
+  const seqRef = useRef<HTMLElement>(null);
+  const knowRef = useRef<HTMLElement>(null);
+  const knowT = useRef<HTMLHeadingElement>(null);
+  const knowP = useRef<HTMLParagraphElement>(null);
+  const knowS = useRef<HTMLDivElement>(null);
+  const ringRef = useRef<SVGCircleElement>(null);
+  const cvHero = useRef<HTMLCanvasElement>(null);
+  const cvBlur = useRef<HTMLCanvasElement>(null);
+  const cvGoal = useRef<HTMLCanvasElement>(null);
+  const cvDrops = useRef<HTMLCanvasElement>(null);
+  const cvPill = useRef<HTMLCanvasElement>(null);
+  const cvConcept = useRef<HTMLCanvasElement>(null);
+  const cvHow = useRef<HTMLCanvasElement>(null);
+  const cvFin = useRef<HTMLCanvasElement>(null);
+  const [pill, setPill] = useState(0);
+  const pillRef = useRef({ i: 0, t0: 0 });
+  const [drawer, setDrawer] = useState(false);
   const { user, ready } = useAuth();
   const me: User | null | undefined = ready ? user : undefined;
+  const home = variant === "home";
 
-  const goStart = () => {
-    const el = rootRef.current;
-    if (!el) return;
-    animateScrollTo(el, el.scrollHeight - el.clientHeight, 750); // 마지막 슬라이드(05 시작하기)로
+  const choosePill = (i: number) => { pillRef.current = { i, t0: performance.now() }; setPill(i); };
+
+  // 세션이 만료돼 돌아온 사용자 — 서랍을 바로 연다(처음 온 사람은 소개부터)
+  useEffect(() => {
+    if (!home) return;
+    let t = 0;
+    try { if (localStorage.getItem(RETURNING_KEY) === "1") t = window.setTimeout(() => setDrawer(true), 500); } catch { /* 무시 */ }
+    return () => window.clearTimeout(t);
+  }, [home]);
+
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setDrawer(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer]);
+
+  // 스크롤 무대 + 유리 렌더 루프
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let heroP = 0;
+    // 캔버스는 화면 가까이 올 때 하나씩(한 프레임에 하나) 만든다 — 처음 열 때 8개를 한꺼번에 만들며 셰이더를
+    // 8번 컴파일하느라 화면이 0.6~2.4초 멈췄다(docs/76 §10).
+    type Entry = { el: HTMLCanvasElement; g: GlassRenderer | null; fn: (W: number, H: number, t: number) => Scene; live: boolean; maxDpr: number; near: boolean; vis: boolean; dirty: boolean; dead: boolean; last: number };
+    const entries: Entry[] = [];
+    const add = (el: HTMLCanvasElement | null, fn: Entry["fn"], live: boolean, maxDpr = 1.5) => {
+      if (el) entries.push({ el, g: null, fn, live, maxDpr, near: false, vis: false, dirty: true, dead: false, last: 0 });
+    };
+    add(cvHero.current, (W, H, t) => heroScene(heroP, t, W, H), true, 1.25);
+    add(cvBlur.current, (W, H, t) => blurLampScene(W, H, t), true, 0.5); // CSS로 16px 흐리게 덮으니 해상도 반이면 충분
+    add(cvGoal.current, (W, H, t) => goalScene(W, H, t), true);
+    add(cvDrops.current, (W, H, t) => dropsScene(W, H, t), false, 1.25);
+    add(cvPill.current, (W, H, t) => pillarScene(pillRef.current.i, W, H, t), true);
+    add(cvConcept.current, (W, H, t) => conceptScene(W, H, t), true, 1.25);
+    add(cvHow.current, (W, H, t) => howScene(W, H, t), false);
+    add(cvFin.current, (W, H, t) => finalScene(W, H, t), false, 1.25);
+    const heroEntry = entries.find((e) => e.el === cvHero.current);
+    const pillEntry = entries.find((e) => e.el === cvPill.current);
+
+    const io = new IntersectionObserver((es) => es.forEach((e) => {
+      const en = entries.find((x) => x.el === e.target);
+      if (en) { en.vis = e.isIntersecting; en.dirty = true; }
+    }), { root, rootMargin: "120px" });
+    // 한 화면 앞서 만들어 둔다(컴파일은 GPU가 뒤에서 — 스크롤해 닿을 때쯤 끝나 있다)
+    const nio = new IntersectionObserver((es) => es.forEach((e) => {
+      const en = entries.find((x) => x.el === e.target);
+      if (en && e.isIntersecting) en.near = true;
+    }), { root, rootMargin: "100% 0px" });
+    entries.forEach((e) => { io.observe(e.el); nio.observe(e.el); });
+
+    const overlays = [...root.querySelectorAll<HTMLElement>("[data-w]")].map((el) => ({ el, w: el.dataset.w!.split(",").map(Number), base: el.dataset.base || "" }));
+    const zones = [...root.querySelectorAll<HTMLElement>("[data-nav]")];
+    const progress = (el: HTMLElement | null) => (el ? clamp((root.scrollTop - el.offsetTop) / Math.max(1, el.offsetHeight - root.clientHeight)) : 0);
+
+    const onScroll = () => {
+      heroP = progress(seqRef.current);
+      for (const { el, w, base } of overlays) {
+        const a = win(heroP, w[0], w[1]), b = 1 - win(heroP, w[2], w[3]), v = Math.min(a, b);
+        el.style.opacity = String(v);
+        el.style.transform = `${base} translateY(${(1 - a) * 24 - (1 - b) * 24}px)`;
+        el.style.visibility = v < 0.01 ? "hidden" : "visible";
+      }
+      // 호롱은 압니다 — 큰 제목이 줄며 왼쪽으로, 문단이 한 줄씩
+      const kp = progress(knowRef.current);
+      const t = knowT.current, para = knowP.current, small = knowS.current;
+      if (t && para && small) {
+        const W = root.clientWidth, tw = t.offsetWidth;
+        if (W > 960) {
+          const m = ease(win(kp, 0.28, 0.58)), sc = lerp(1, 0.36, m);
+          const x = lerp(W / 2 - tw / 2, W * 0.49 - tw * 0.36 - (tw - tw * 0.36) / 2, m);
+          t.style.transform = `translate(${x}px, -50%) scale(${sc})`;
+        } else {
+          t.style.transform = `translate(${W / 2 - tw / 2}px, -50%) scale(${lerp(1, 0.6, ease(win(kp, 0.25, 0.5)))})`;
+        }
+        [...para.children].forEach((ln, i) => {
+          const a = ease(win(kp, 0.4 + i * 0.05, 0.55 + i * 0.05));
+          (ln as HTMLElement).style.opacity = String(a);
+          (ln as HTMLElement).style.transform = `translateY(${(1 - a) * 18}px)`;
+        });
+        const sa = ease(win(kp, 0.68, 0.82));
+        small.style.opacity = String(sa);
+        small.style.transform = `translateY(${(1 - sa) * 16}px)`;
+      }
+      // 내비 톤 — 내비 아래 구간이 밝으면 흰 알약
+      let tone = "dark";
+      const y = root.scrollTop + 44;
+      for (const z of zones) if (z.offsetTop <= y && z.offsetTop + z.offsetHeight > y) tone = z.dataset.nav || "dark";
+      navRef.current?.classList.toggle(styles.navLight, tone === "light");
+      if (heroEntry) heroEntry.dirty = true;
+    };
+    root.addEventListener("scroll", onScroll, { passive: true });
+    const onResize = () => { entries.forEach((e) => { e.dirty = true; }); onScroll(); };
+    window.addEventListener("resize", onResize);
+
+    // 리빌 — 보이면 한 번(이중 rAF: 초기 상태가 한 프레임 그려진 뒤 전환 — docs/46 §2-9)
+    const rio = new IntersectionObserver((es) => es.forEach((e) => {
+      if (!e.isIntersecting) return;
+      const el = e.target;
+      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add(styles.in)));
+      rio.unobserve(el);
+    }), { root, threshold: 0.2 });
+    root.querySelectorAll("[data-reveal]").forEach((el) => rio.observe(el));
+
+    const T0 = performance.now();
+    let raf = 0, lastPill = -1;
+    // 느린 그래픽 — 살아 움직이는 캔버스를 그리는데 프레임이 계속 30fps 아래면 해상도를 한 단씩 낮춘다(최저 0.6배)
+    let scale = 1, slow = 0, prev = 0;
+    const frame = (now: number) => {
+      const t = reduced ? 0 : (now - T0) / 1000;
+      if (pillEntry?.vis && !reduced) {
+        const k = (now - pillRef.current.t0) / PILL_MS;
+        if (ringRef.current) ringRef.current.style.strokeDashoffset = String(311.6 * (1 - clamp(k)));
+        if (k >= 1) choosePill((pillRef.current.i + 1) % PILLARS.length);
+      }
+      if (pillEntry && lastPill !== pillRef.current.i) { pillEntry.dirty = true; lastPill = pillRef.current.i; }
+      let made = false, liveDrawn = false;
+      for (const e of entries) {
+        if (e.dead) continue;
+        if (!e.g) {
+          if (made || !e.near) continue;
+          e.g = createGlass(e.el, e.maxDpr);
+          if (!e.g.soft) e.g.scale = scale;
+          made = true;
+        }
+        if (e.g.status === "dead") { e.dead = true; e.el.classList.add(styles.nogl); continue; }
+        if (!e.vis) continue;
+        const resized = e.g.size();
+        // 불꽃·구슬의 잔움직임은 30fps면 충분 — 스크롤·크기 변화(dirty)는 바로 그린다. CPU 렌더면 움직이지 않는다
+        const tick = e.live && !reduced && !e.g.soft && now - e.last >= 31;
+        if (!resized && !e.dirty && !tick) continue;
+        if (e.g.draw(e.fn(e.g.W, e.g.H, e.g.soft ? 0 : t))) { e.dirty = false; e.last = now; liveDrawn ||= tick; }
+      }
+      if (liveDrawn && prev && !document.hidden) {
+        slow = now - prev > 34 ? slow + 1 : Math.max(0, slow - 2);
+        if (slow > 45 && scale > 0.6) {
+          scale = Math.max(0.6, scale - 0.2);
+          slow = 0;
+          entries.forEach((e) => { if (e.g && !e.g.soft) { e.g.scale = scale; e.dirty = true; } });
+        }
+      }
+      prev = now;
+      raf = requestAnimationFrame(frame);
+    };
+    pillRef.current.t0 = performance.now();
+    onScroll();
+    raf = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(raf);
+      root.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+      io.disconnect();
+      nio.disconnect();
+      rio.disconnect();
+      entries.forEach((e) => e.g?.dispose());
+    };
+  }, []);
+
+  // 내비 알약 — 이 페이지 안 구간 이동
+  const jump = (to: Anchor) => {
+    const root = rootRef.current;
+    if (!root) return;
+    const seq = seqRef.current;
+    const y =
+      to === "top" ? 0
+      : to === "what" && seq ? seq.offsetTop + 0.63 * (seq.offsetHeight - root.clientHeight)
+      : (root.querySelector<HTMLElement>(`[data-anchor="${to}"]`)?.offsetTop ?? 0);
+    scrollBox(root, y);
   };
 
-  if (variant === "home") {
-    // 통합 랜딩(docs/47): 소개를 메인으로 — 왼쪽에 소개가 주르륵 스크롤되고,
-    // 오른쪽 로그인 카드는 sticky로 제자리에 떠 있다(스크롤해도 이동 X). 소개를 숨기지 않는다.
-    return (
-      <div className={styles.mergedWrap}>
-        <div className={`${styles.mergedIntro} ${styles.page}`} ref={rootRef}>{/* .page = 리빌 CSS 스코프 */}
-          <IntroSlides counts={counts} />
-        </div>
+  const openLogin = () => setDrawer(true);
+  /** 문서·도구 바로가기 — 로그인했으면 이동, 아니면 로그인 서랍('/') 또는 '/'로 */
+  const go = (href: string, label: React.ReactNode) =>
+    me ? <Link href={href} className={styles.go}>{label}</Link>
+      : home ? <button type="button" className={styles.go} onClick={openLogin}>{label}</button>
+      : <Link href="/" className={styles.go}>{label}</Link>;
 
-        {/* 오른쪽 sticky 로그인 — 스크롤해도 제자리 */}
-        <aside className={styles.mergedLogin}>
-          <div className={styles.loginSticky}>
-            {onAuthed ? <Login onAuthed={onAuthed} embedded /> : null}
-          </div>
-        </aside>
-      </div>
-    );
-  }
+  const cta = home ? (
+    <button type="button" className={styles.cta} onClick={openLogin}>로그인</button>
+  ) : (
+    <Link href="/" className={styles.cta}>{me ? "질문하러 가기" : "로그인"}</Link>
+  );
+  const askBtn = (label: string) => home
+    ? <button type="button" className={styles.btn} onClick={openLogin}>{label} <Arrow /></button>
+    : <Link href="/" className={styles.btn}>{label} <Arrow /></Link>;
 
-  // /about — 통합 홈과 동일한 슬라이드 디자인(로그인 컬럼 없이 단일 컬럼, docs/47 §7).
-  // 05 시작하기는 가입 절차 안내 + '/'(로그인)로 보내는 CTA만(폼 없음 — 폼은 통합 홈에 있다).
+  const stats = [
+    { n: counts?.regs, label: "규정 원문" },
+    { n: counts?.guides, label: "업무 가이드" },
+    { n: counts?.terms, label: "행정 용어" },
+  ].filter((s) => (s.n ?? 0) > 0);
+  const rows = [
+    { nm: "규정 원문", d: "원내 규정 전문, 조문 단위로", n: counts?.regs, href: "/browse/" },
+    { nm: "업무 가이드", d: "업무별 처리 절차 안내", n: counts?.guides, href: "/browse/" },
+    { nm: "행정 용어", d: "용어 풀이와 관련 규정", n: counts?.terms, href: "/browse/" },
+    { nm: "업무 한 장", d: "상황별로 따라가는 업무 여정", n: counts?.journeys, href: "/journey/" },
+    { nm: "별지 서식", d: "번호·이름으로 찾아 원문 그대로 내려받기", n: undefined, href: "/forms/" },
+  ];
+
   return (
-    <div className={`${styles.mergedWrap} ${styles.aboutOnly}`}>
-      <div className={`${styles.mergedIntro} ${styles.page}`} ref={rootRef}>
-        <IntroSlides
-          counts={counts}
-          ctas={
-            <div className={styles.heroCtas} data-reveal>
-              <button type="button" className={styles.ctaPrimary} onClick={goStart}>지금 시작하기</button>
-            </div>
-          }
-        />
+    <div className={styles.root} ref={rootRef} data-landing="">
+      <svg width="0" height="0" className={styles.defs} aria-hidden>
+        <filter id="lp-goo"><feGaussianBlur in="SourceGraphic" stdDeviation="5" result="b" /><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="g" /><feComposite in="SourceGraphic" in2="g" operator="atop" /></filter>
+      </svg>
 
-        {/* 05 시작하기 */}
-        <section id="start" className={styles.mSection} data-reveal>
-          <Eyebrow tone="tBlue" num="05">시작하기</Eyebrow>
-          <h2 className={styles.h2}>1분이면 충분해요</h2>
-          <ol className={styles.steps} aria-label="가입 절차">
-            <li><b>1</b> KEI 이메일(@kei.re.kr)로 가입</li>
-            <li><b>2</b> 메일로 받은 6자리 코드 입력</li>
-            <li><b>3</b> 바로 질문 시작</li>
-          </ol>
-          <p className={styles.stepNote}>인증 메일이 오지 않으면 시스템 관리자에게 문의하세요.</p>
-          <div className={styles.startLogin}>
-            {me === undefined ? null : me ? (
-              <Link href="/" className={styles.ctaPrimary}>이미 로그인됨 — 질문하러 가기 →</Link>
-            ) : (
-              <Link href="/" className={styles.ctaPrimary}>로그인하고 시작하기 →</Link>
-            )}
+      {/* 내비 — 알약이 끈적하게 이어지는 메뉴(goo) */}
+      <header className={styles.nav} ref={navRef}>
+        <button type="button" className={styles.logo} onClick={() => jump("top")} aria-label="호롱 — 맨 위로">
+          <Logo /><span><b>호롱</b><small>KEI 행정 가이드</small></span>
+        </button>
+        <div className={styles.menu}>
+          <div className={styles.pills}>
+            <div className={`${styles.pillset} ${styles.pillBg}`} aria-hidden>{NAV.map(([l]) => <span key={l}>{l}</span>)}</div>
+            <nav className={`${styles.pillset} ${styles.pillFg}`} aria-label="소개 구간 이동">
+              {NAV.map(([l, to]) => <button type="button" key={l} onClick={() => jump(to)}>{l}</button>)}
+            </nav>
           </div>
-        </section>
-      </div>
+          {cta}
+        </div>
+      </header>
+
+      {/* 1. 히어로 시퀀스 */}
+      <section className={styles.seq} ref={seqRef} data-nav="dark">
+        <div className={styles.stage}>
+          <canvas className={styles.fill} ref={cvHero} aria-hidden />
+          <div className={`${styles.ov} ${styles.heroT}`} data-w="-1,0,.08,.13" data-base="translateX(-50%)">
+            <h1 className={styles.d1}>물어보면,<br />문서가 답합니다.</h1>
+            <p className={styles.ts}>모든 답변에 규정명과 조문이 달립니다.</p>
+          </div>
+          <div className={`${styles.ov} ${styles.stateT}`} data-w=".17,.22,.3,.34" data-base="translate(-50%,-50%)">
+            <h2 className={styles.d2}>KEI 행정 문서를 근거로 답하는<br />사내 전용 행정 도우미.</h2>
+            <p>규정 원문부터 업무 가이드, 서식, 행정 용어까지 한곳에서.</p>
+          </div>
+          <div className={`${styles.ov} ${styles.vennL}`} style={{ left: "calc(50% - 42vh)" }} data-w=".38,.42,.46,.49" data-base="translate(-50%,-50%)">규정 원문</div>
+          <div className={`${styles.ov} ${styles.vennL}`} style={{ left: "calc(50% + 42vh)" }} data-w=".38,.42,.46,.49" data-base="translate(-50%,-50%)">업무 가이드</div>
+          <div className={`${styles.ov} ${styles.vennL} ${styles.vennMid}`} style={{ left: "50%" }} data-w=".39,.43,.46,.49" data-base="translate(-50%,-50%)">근거 있는 답</div>
+          <div className={`${styles.ov} ${styles.what}`} data-w=".55,.6,.7,.74">
+            <p className={styles.cap}>호롱이 하는 일</p>
+            <h3 className={styles.d3}>질문 하나에, 근거가 달린<br />답 하나. 문서에 없으면<br />지어내지 않습니다.</h3>
+          </div>
+          {stats.length ? (
+            <div className={`${styles.ov} ${styles.stats}`} data-w=".56,.61,.7,.74" data-base="translateY(-50%)" aria-label="코퍼스 규모(빌드타임 실측)">
+              {stats.map((s) => <div key={s.label} className={styles.stat}><span>{s.label}</span><b>{s.n!.toLocaleString()}</b></div>)}
+              <div className={styles.stat}><span>출처 표기</span><b>100%</b></div>
+            </div>
+          ) : null}
+          <div className={`${styles.ov} ${styles.what}`} data-w=".8,.85,2,3">
+            <p className={styles.cap}>이름에 담은 뜻</p>
+            <h3 className={styles.d3}>호롱은 어둠을 밝히던<br />작은 등잔입니다. 문서 속<br />필요한 한 줄을 비춥니다.</h3>
+          </div>
+          <div className={`${styles.ov} ${styles.stats} ${styles.labels}`} data-w=".81,.86,2,3" data-base="translateY(-50%)">
+            <div className={styles.stat}><span>켜져 있는 곳</span><b>원내 서버</b></div>
+            <div className={styles.stat}><span>쓰는 사람</span><b>KEI 임직원</b></div>
+            <div className={styles.stat}><span>문서 기준일</span><b>{CORPUS_AS_OF}</b></div>
+          </div>
+          <button type="button" className={`${styles.ov} ${styles.down}`} data-w="-1,0,.06,.1" aria-label="아래로" onClick={() => jump("what")}>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M8 3v10m-4-4 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+          {home ? (
+            <button type="button" className={`${styles.ov} ${styles.touch}`} data-w="-1,0,.08,.12" onClick={openLogin}>
+              <span className={styles.dots} aria-hidden><i /><i /><i /><i /></span>로그인하고 질문하기
+            </button>
+          ) : null}
+        </div>
+      </section>
+
+      {/* 2. 호롱은 압니다 */}
+      <section className={styles.know} ref={knowRef} data-nav="light">
+        <div className={`${styles.stage} ${styles.stageLight}`}>
+          <div className={styles.moon} />
+          <canvas className={styles.blurlamp} ref={cvBlur} aria-hidden />
+          <h2 className={`${styles.d1} ${styles.knowT}`} ref={knowT}>호롱은 압니다</h2>
+          <p className={`${styles.d3} ${styles.knowP}`} ref={knowP}>
+            <span>같은 질문이 부서마다,</span><span>해마다 되풀이된다는 것을.</span><span>그래서 흩어진 규정과 가이드를</span><span>한곳에 모아 두었습니다.</span>
+          </p>
+          <div className={styles.knowS} ref={knowS}><FlameIcon className={styles.markIc} />답을 지어내지 않습니다.<br />문서에서 찾아 보여 줍니다.</div>
+        </div>
+      </section>
+
+      {/* 3. 우리의 목표 */}
+      <section className={styles.goal} data-nav="light">
+        <div className={styles.goalImg}><canvas className={styles.fill} ref={cvGoal} aria-hidden /></div>
+        <div className={styles.goalTxt}>
+          <h3 className={styles.d3} data-reveal>우리의 목표</h3>
+          <div data-reveal>
+            <p className={styles.d3}>담당자에게 묻기 전에, 누구나 먼저 확인할 수 있게. 질문에서 원문까지 한 번에.</p>
+            <FlameIcon className={styles.markIc} />
+            <p className={styles.bs}>기다리는 시간은 줄이고,<br />확인은 더 정확하게.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. 사내에서만 */}
+      <section className={styles.drops} data-nav="dark">
+        <canvas className={styles.fill} ref={cvDrops} aria-hidden />
+        <div className={styles.center}><h2 className={styles.d1} data-reveal>사내에서 만들고,<br />사내에서만 돕니다.</h2></div>
+        <p className={styles.dropsNote} data-reveal>문서와 대화 기록은 원내 서버에만 머뭅니다.</p>
+      </section>
+
+      {/* 5. 네 가지 약속 */}
+      <section className={styles.pillars} data-nav="light" data-anchor="pillars">
+        <div className={styles.plLeft}>
+          <div>
+            <p className={styles.cap}>네 가지 약속</p>
+            <h3 key={`h${pill}`} className={`${styles.d3} ${styles.plH} ${styles.swap}`}>{PILLARS[pill].h}</h3>
+            <p key={`p${pill}`} className={`${styles.bs} ${styles.plP} ${styles.swap}`}>{PILLARS[pill].p}</p>
+            {askBtn("질문하러 가기")}
+          </div>
+          <div className={styles.tabs} role="tablist" aria-label="네 가지 약속">
+            {PILLARS.map((p, i) => (
+              <button type="button" role="tab" aria-selected={i === pill} key={p.tab} className={i === pill ? styles.tabOn : undefined} onClick={() => choosePill(i)}>
+                <Arrow />{p.tab}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className={styles.ring}>
+          <svg viewBox="0 0 100 100" aria-hidden>
+            <circle cx="50" cy="50" r="49.6" fill="none" className={styles.ringBase} strokeWidth=".25" />
+            <circle ref={ringRef} cx="50" cy="50" r="49.6" fill="none" className={styles.ringBar} strokeWidth=".35" strokeDasharray="311.6" strokeDashoffset="311.6" strokeLinecap="round" />
+          </svg>
+          <canvas ref={cvPill} aria-hidden />
+        </div>
+        <div className={styles.diamond}>
+          <div className={styles.pdots}>{PILLARS.map((p, i) => <button type="button" key={p.tab} aria-label={p.tab} className={i === pill ? styles.pdotOn : undefined} onClick={() => choosePill(i)} />)}</div>
+        </div>
+      </section>
+
+      {/* 6. 질문에서 원문까지 */}
+      <section className={styles.concept} data-nav="dark">
+        <canvas className={styles.fill} ref={cvConcept} aria-hidden />
+        <div className={styles.center}><h2 className={styles.d1} data-reveal>질문에서 원문까지</h2><p className={styles.ts} data-reveal>호롱이 답을 찾는 순서</p></div>
+      </section>
+
+      {/* 7. 일하는 순서 */}
+      <section className={styles.how} data-nav="dark" data-anchor="how">
+        <div className={styles.howL}>
+          <p className={styles.cap}>일하는 순서</p>
+          <h3 className={styles.d3}>질문에서 원문까지,<br />네 단계</h3>
+          <p className={styles.bs}>말하듯 물어보면 호롱이 문서를 찾고, 맞춰 보고, 출처와 함께 답합니다.</p>
+          {askBtn("질문하러 가기")}
+          <div className={styles.howTile}><canvas className={styles.fill} ref={cvHow} aria-hidden /></div>
+        </div>
+        <div>
+          {STEPS.map((s, i) => (
+            <div className={styles.cat} key={s.t} data-reveal>
+              <h3 className={styles.tm}><i>{i + 1}</i>{s.t}</h3>
+              {s.rows.map((r, j) => <div className={styles.row} key={r}><span>{i + 1}.{j + 1}</span><span>{r}</span></div>)}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 8. 문서 현황 */}
+      <section className={styles.corpus} data-nav="light" data-anchor="corpus">
+        <h2 className={styles.d1} data-reveal>문서 현황</h2>
+        <div className={styles.band}>
+          <div className={styles.tbl} data-reveal>
+            <div className={`${styles.tr} ${styles.th}`}><span>분류</span><span>무엇이 있나</span><span>건수</span><span>상태</span><span /></div>
+            {rows.map((r) => (
+              <div className={styles.tr} key={r.nm}>
+                <span className={styles.nm}>{r.nm}</span><span>{r.d}</span>
+                <span className={r.n ? styles.n : styles.nSans}>{r.n ? r.n.toLocaleString() : "PDF · 한글"}</span>
+                <span><span className={styles.st}>현행</span></span>
+                {go(r.href, <>열어 보기 <Arrow /></>)}
+              </div>
+            ))}
+          </div>
+          <p className={styles.footN}>건수는 문서 기준일 {CORPUS_AS_OF} 기준입니다. 답변은 참고용이며 최종 확인은 규정 원문으로 해 주세요.</p>
+        </div>
+      </section>
+
+      {/* 9. 업무 도구 */}
+      <section className={styles.tools} data-nav="light">
+        <h2 className={styles.d1} data-reveal>업무 도구</h2>
+        <div className={styles.cards}>
+          <div className={styles.card} data-reveal><div><span className={styles.tag}>{counts?.journeys ? `여정 ${counts.journeys}종` : "여정"}</span></div><div><h4>업무 한 장</h4><p>자주 하는 행정 업무를 상황별로 한 장에 정리했어요. 순서대로 따라가면 됩니다.</p></div></div>
+          <div className={`${styles.card} ${styles.cardDark}`} data-reveal><div><span className={styles.tag}>달력</span></div><div><h4>업무 캘린더</h4><p>이번 달 챙길 행정 일정을 한눈에 봐요. 1년 치도 한 화면에.</p></div></div>
+          <div className={`${styles.card} ${styles.cardGray}`} data-reveal><div><span className={styles.tag}>PDF · 한글</span></div><div><h4>서식 찾기</h4><p>별지 서식을 번호·이름으로 찾아 원문 그대로 내려받아요.</p></div></div>
+        </div>
+      </section>
+
+      {/* 10. 마지막 — 시작하기 */}
+      <section className={styles.final} data-nav="dark">
+        <canvas className={styles.fill} ref={cvFin} aria-hidden />
+        <div className={styles.finalIn}>
+          <h2 className={styles.d1} data-reveal>물어보면,<br />문서가 답합니다.</h2>
+          <p className={styles.ts} data-reveal>KEI 임직원이라면 지금 바로 시작하세요.</p>
+          {home ? (
+            <div className={styles.finalLogin} data-reveal>{onAuthed ? <Login onAuthed={onAuthed} embedded tone="glass" /> : null}</div>
+          ) : (
+            <div className={styles.finalBtns} data-reveal>
+              {me === undefined ? null : <Link href="/" className={styles.white}>{me ? "질문하러 가기" : "로그인하고 시작하기"} <Arrow /></Link>}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <footer className={styles.footer} data-nav="dark">
+        <div className={styles.fTop}>
+          <div><p className={styles.ts}>호롱 · KEI 행정 가이드</p><p>행정 문서를 근거로 답하는 사내 전용 행정 도우미</p></div>
+          <div><p className={styles.ts}>이 페이지</p>{NAV.map(([l, to]) => <button type="button" key={l} onClick={() => jump(to)}>{l}</button>)}</div>
+          <div><p className={styles.ts}>안내</p><p>문서 기준일 {CORPUS_AS_OF}</p><p>답변은 참고용, 최종 확인은 원문으로</p><p>문의는 시스템 관리자에게</p></div>
+        </div>
+        <div className={styles.fBig}>호롱<small>사내 전용 · 모든 데이터는 원내 서버에만<br />KEI 행정 가이드</small></div>
+      </footer>
+
+      {/* 로그인 서랍 — 내비 '로그인'·히어로 버튼·바로가기 */}
+      {home ? (
+        <>
+          <div className={`${styles.scrim} ${drawer ? styles.open : ""}`} onClick={() => setDrawer(false)} aria-hidden />
+          <aside className={`${styles.drawer} ${drawer ? styles.open : ""}`} aria-label="로그인" aria-hidden={!drawer}>
+            <button type="button" className={styles.x} onClick={() => setDrawer(false)} aria-label="닫기">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden><path d="m3.5 3.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+            </button>
+            {drawer && onAuthed ? <Login onAuthed={onAuthed} embedded tone="glass" /> : null}
+          </aside>
+        </>
+      ) : null}
     </div>
   );
 }

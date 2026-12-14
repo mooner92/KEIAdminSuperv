@@ -11,7 +11,7 @@ import s from "../styles/Brand.module.css";
 // "FAQ 같은 곳 어디 구석에 디자인 원칙·호롱 의미를 정리해 보여주는 페이지".
 // ⛔ 여기는 사용자 언어다 — 파일 경로·토큰 변수명·내부 구현 용어를 쓰지 않는다.
 //    개발자용 정본은 docs/design-system.md(원칙 P1~P10) · 원본 자산은 design/horong/.
-// 이 페이지 자체가 원칙의 예시가 되도록: 선 대신 여백·톤, 그라데이션은 심볼과 히어로 워드에만.
+// 이 페이지 자체가 원칙의 예시가 되도록: 선 대신 여백·톤, 그라데이션은 심볼에만(v4 — docs/76 §11·§12 회색).
 
 /** 심볼이 겹쳐 담은 세 가지 */
 const MEANINGS = [
@@ -22,25 +22,33 @@ const MEANINGS = [
 
 /** 팔레트 — 값은 화면에 실제로 쓰이는 색 */
 const PALETTE = [
-  { name: "불빛(엠버)", hex: "#e06a12", note: "버튼·링크 등 사용자가 누르는 것" },
-  { name: "잎", hex: "#35906a", note: "확인된 것 · 검수완료" },
-  { name: "앰버", hex: "#e9a13b", note: "확인이 필요한 것 · 미검수" },
-  { name: "잉크", hex: "#1d1f1d", note: "본문 글자" },
-  { name: "웜 화이트", hex: "#fafaf7", note: "페이지 바탕 — 순백보다 눈이 편해요" },
+  { name: "먹", hex: "#17181a", note: "본문 글자 · 지금 있는 곳 · 주 행동 버튼(라이트)" },
+  { name: "흑연", hex: "#1c1d1f", note: "어두운 화면의 본문 면(다크 기본)" },
+  { name: "회색", hex: "#6d7074", note: "보조 글자 · 가는 선" },
+  { name: "안개", hex: "#ececed", note: "페이지 바탕 — 순백보다 눈이 편해요" },
+  { name: "잎", hex: "#3b7560", note: "확인된 것 · 검수완료" },
+  { name: "황토", hex: "#9a6a22", note: "확인이 필요한 것 · 미검수" },
 ];
 
 const SECTIONS = [
-  { name: "규정", hex: "#4f8dc4" }, { name: "가이드", hex: "#35906a" },
-  { name: "용어집", hex: "#e9a13b" }, { name: "사내 시스템", hex: "#8d7ac9" },
-  { name: "대외업무", hex: "#cf6d96" }, { name: "상위 법령", hex: "#7f8a94" },
+  { name: "규정", hex: "#5a7894" }, { name: "가이드", hex: "#5a8271" },
+  { name: "용어집", hex: "#9c7d45" }, { name: "사내 시스템", hex: "#7a72a0" },
+  { name: "대외업무", hex: "#9e6d86" }, { name: "상위 법령", hex: "#737b82" },
 ];
+
+/** 모양 — 화면 어디서나 같은 뜻으로 쓰는 세 가지 알약 */
+const PILLS = [
+  { kind: "ink", label: "지금 있는 곳", note: "왼쪽 메뉴·탭에서 지금 보고 있는 화면 — 한 단 짙은 회색" },
+  { kind: "line", label: "눌러 볼 수 있는 것", note: "칩·버튼·필터 — 가는 테두리만" },
+  { kind: "cta", label: "보내기", note: "그 화면의 주 행동 하나 — 가장 진한 알약" },
+] as const;
 
 /** 사용자가 화면에서 체감하는 형태로 옮긴 원칙 */
 const PRINCIPLES = [
   { n: "01", title: "선 대신 여백으로 나눕니다",
     body: "칸을 진한 테두리로 가르지 않아요. 여백과 아주 옅은 톤 차이로 구역을 나눠서, 화면이 빽빽해 보이지 않게 합니다." },
-  { n: "02", title: "그라데이션은 아껴 씁니다",
-    body: "여러 색이 섞인 그라데이션은 로고와 첫 문장처럼 브랜드를 드러내는 자리에만 씁니다. 본문 곳곳에 쓰면 정작 중요한 곳이 묻히니까요." },
+  { n: "02", title: "색은 아껴 씁니다",
+    body: "화면은 흰색·회색·검은색의 높낮이로만 짓고, 색은 검수 상태나 문서 분류를 알릴 때만 낮은 채도로 씁니다. 따뜻한 색은 호롱 불꽃 하나, 여러 색이 섞인 그라데이션은 로고에만 남겼어요." },
   { n: "03", title: "색만으로 알리지 않습니다",
     body: "검수완료·미검수 같은 상태는 색과 함께 항상 글자를 같이 보여줍니다. 색을 구분하기 어려운 분도 같은 정보를 얻어야 하니까요." },
   { n: "04", title: "읽기 쉬움이 먼저입니다",
@@ -63,11 +71,12 @@ export default function BrandPage() {
         <PageHero title="브랜드 이야기" lead="이 페이지는 아직 준비 중이에요. 곧 만나요!" />
       ) : (
         <div className={s.wrap}>
-          {/* 히어로 — 그라데이션은 여기 워드 하나에만(원칙 02) */}
+          {/* 히어로 — 크고 가는 제목(소개 페이지와 같은 문법). 그라데이션은 심볼에만(원칙 02) */}
           <section className={s.hero}>
-            <HorongMark size={72} />
+            <HorongMark size={64} />
+            <p className={s.eyebrow}>브랜드 이야기</p>
             <h1 className={s.heroTitle}>
-              어두운 행정 문서를 <span className={s.grad}>호롱불</span>처럼
+              어두운 행정 문서를<br /><span className={s.accent}>호롱불</span>처럼
             </h1>
             <p className={s.heroLead}>
               호롱은 등잔에 불을 밝히던 옛 등불입니다. 방 전체를 환하게 비추진 못해도,
@@ -92,7 +101,7 @@ export default function BrandPage() {
 
           <section className={s.block}>
             <h2 className={s.h2}>색</h2>
-            <p className={s.sub}>불빛의 따뜻한 계열을 중심으로, 눈이 오래 머물러도 편한 저채도로 골랐습니다.</p>
+            <p className={s.sub}>흰색·회색·검은색이 주인공이고, 높낮이(밝기 단계)로 면을 나눕니다. 눈이 오래 머물러도 편하도록 바탕은 순백 대신 옅은 회색이에요.</p>
             <ul className={s.swatches}>
               {PALETTE.map((c) => (
                 <li key={c.hex} className={s.swatch}>
@@ -110,6 +119,27 @@ export default function BrandPage() {
               {SECTIONS.map((c) => (
                 <li key={c.name} className={s.tag}>
                   <span className={s.dot} style={{ background: c.hex }} aria-hidden />{c.name}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className={s.block}>
+            <h2 className={s.h2}>모양과 글자</h2>
+            <p className={s.sub}>화면 제목은 크고 가늘게, 읽는 글은 넉넉하게. 누를 수 있는 것은 모두 둥근 알약입니다.</p>
+            <div className={s.typeCard}>
+              <span className={s.typeDisplay}>문서가 답합니다</span>
+              <span className={s.typeMeta}>화면 제목 · 페이퍼로지 가는 굵기</span>
+              <p className={s.typeBody}>
+                본문은 같은 글꼴의 보통 굵기로, 줄 간격을 넓게 잡아 규정처럼 긴 글도 편하게 읽히도록 했습니다.
+              </p>
+              <span className={s.typeMeta}>본문 · 페이퍼로지 보통 굵기</span>
+            </div>
+            <ul className={s.pills}>
+              {PILLS.map((p) => (
+                <li key={p.kind} className={s.pillRow}>
+                  <span className={`${s.pill} ${s[`pill_${p.kind}`]}`}>{p.label}</span>
+                  <span className={s.note}>{p.note}</span>
                 </li>
               ))}
             </ul>

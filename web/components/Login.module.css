@@ -105,3 +105,22 @@
 }
 .resend:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); }
 .resend:disabled { opacity: 0.5; cursor: default; }
+
+/* ── tone="glass"(docs/76) — 소개 페이지 유리 장면 위: 흰 글씨·반투명 입력·흰 알약 버튼. 색은 --lp-* 토큰(테마 불변) ── */
+.glass .card { max-width: 420px; background: var(--lp-glass); border: 0; box-shadow: var(--lp-glass-ring); border-radius: 28px; padding: 28px 28px 22px; }
+[data-theme="dark"] .glass .card { background: var(--lp-glass); }
+.glass .brand { display: none; }
+.glass .title { font-family: var(--lp-display); font-weight: 300; font-size: 30px; letter-spacing: -0.04em; color: var(--lp-on-dark); }
+.glass .lead { color: var(--lp-on-dark-dim); }
+.glass .field span { color: var(--lp-on-dark-dim); font-size: 12.5px; }
+.glass .field input { height: 48px; border: 0; border-radius: 14px; padding: 0 16px; color: var(--lp-on-dark); background: var(--lp-input); box-shadow: var(--lp-input-ring); transition: box-shadow 0.2s, background 0.2s; }
+.glass .field input::placeholder { color: var(--lp-on-dark-faint); }
+.glass .field input:focus { background: var(--lp-input-focus); box-shadow: var(--lp-input-ring-focus); }
+.glass .submit { height: 50px; border-radius: 999px; background: var(--lp-on-dark); color: var(--lp-deep); box-shadow: var(--lp-submit-shadow); transition: transform 0.3s; }
+.glass .submit:hover:not(:disabled) { background: var(--lp-on-dark); transform: translateY(-1px); }
+.glass .submit:disabled { opacity: 0.55; }
+.glass .switch { color: var(--lp-on-dark-dim); }
+.glass .switch button { color: var(--lp-on-dark); border-bottom: 1px solid var(--lp-on-dark-faint); }
+.glass .note { color: var(--lp-on-dark-faint); margin-top: 14px; }
+.glass .err { color: var(--lp-on-dark); background: var(--lp-err-bg); border-color: var(--lp-err-line); }
+.glass .resend { background: transparent; color: var(--lp-on-dark); border-color: var(--lp-on-dark-faint); }
