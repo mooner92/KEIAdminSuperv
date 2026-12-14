@@ -155,7 +155,7 @@ function makeTool(
 	};
 }
 
-const tools = [
+const regTools = [
 	makeTool(
 		"search_regs",
 		"규정 검색",
@@ -197,6 +197,67 @@ const tools = [
 		"/v1/agent/toc",
 		p => ({ regulation: String(p.regulation ?? "").trim() }),
 	),
+];
+
+// 통합 지식(2026-12-14, docs/75 §17) — 서버가 켰을 때(input.kb) 도구를 통합 지식 중심으로 바꾼다.
+// read_article(조문·별표 전문)은 그대로 둔다(금액표 전체는 단락보다 조문 열람이 정확하다).
+const kbTools = [
+	makeTool(
+		"search_kb",
+		"통합 지식 검색",
+		"KEI 행정 통합 지식에서 찾는다. 정리 카드(규정·가이드·ERP 도움말·기록물 관행에 흩어진 규칙을 한 장으로 꿴 것, 담당자 확인 전)와 " +
+			"원문 단락 목록(id)을 돌려준다. 검색어는 업무 용어로 쓴다(예: '국외출장 숙박비 상한', '회의비 식대 기준').",
+		{
+			type: "object",
+			properties: { query: { type: "string", description: "검색어(한국어, 업무 용어 위주)" } },
+			required: ["query"],
+		},
+		"/v1/agent/kb_search",
+		p => ({ query: String(p.query ?? "").trim() }),
+	),
+	makeTool(
+		"read_source",
+		"원문 단락 읽기",
+		"원문 단락 id('d:…#숫자' — search_kb 결과·정리 카드의 '읽을 단락' 그대로)로 규정·가이드 원문 단락 전문을 읽는다. " +
+			"금액·기한·조건을 단정하기 전에 원문을 확인할 때 쓴다.",
+		{
+			type: "object",
+			properties: { id: { type: "string", description: "단락 id(예: d:32d48b671779#10)" } },
+			required: ["id"],
+		},
+		"/v1/agent/kb_read",
+		p => ({ id: String(p.id ?? "").trim() }),
+	),
+	...regTools.filter(t => t.name === "read_article"),
+	makeTool(
+		"open_card",
+		"정리 카드 열기",
+		"정리 카드 id(c숫자)로 카드 전체를 본다: 문장마다 근거 자료와 읽을 단락 id, 근거끼리 어긋나는 곳, 건마다 직접 확인할 값.",
+		{
+			type: "object",
+			properties: { id: { type: "string", description: "카드 id(예: c773)" } },
+			required: ["id"],
+		},
+		"/v1/agent/kb_card",
+		p => ({ id: String(p.id ?? "").trim() }),
+	),
+	makeTool(
+		"playbook",
+		"일 처리 안내",
+		"하려는 일(예: 국외출장 정산, 회의 결과보고, 자문비 지급)을 주면 그 일에 볼 것을 준다: 지금 기준·계산식·직접 확인할 값·관련 결재 서식. " +
+			"절차·정산·결재 질문에 쓴다.",
+		{
+			type: "object",
+			properties: { task: { type: "string", description: "하려는 일(짧게)" } },
+			required: ["task"],
+		},
+		"/v1/agent/kb_playbook",
+		p => ({ task: String(p.task ?? "").trim() }),
+	),
+];
+
+const tools = [
+	...(input.kb ? kbTools : regTools),
 	...(input.records
 		? [
 				makeTool(
@@ -295,11 +356,12 @@ try {
 	const prefix = hist.length
 		? `[이전 대화]\n${hist.map(h => `${h.role === "user" ? "사용자" : "도우미"}: ${h.content}`).join("\n")}\n\n`
 		: "";
-	const seed = input.seed as { context: string; sources: Src[]; hint?: string } | undefined;
+	const seed = input.seed as { context: string; sources: Src[]; hint?: string; kb?: number } | undefined;
 	if (seed?.context) {
 		evidence.push({ tool: "seed", args: {}, context: seed.context, sources: seed.sources ?? [] });
 		seed.context.split(SEP).forEach(b => seenHeads.add(head(b)));
-		progress("seed", { n: (seed.sources ?? []).length });
+		const kbN = seed.kb ?? 0;
+		progress("seed", { n: Math.max(0, (seed.sources ?? []).length - kbN), ...(kbN ? { kb: kbN } : {}) });
 	}
 	const seedPart = seed?.context
 		? `\n\n[근거]\n${seed.context}${seed.hint ? `\n\n[추가 확인 후보]\n${seed.hint}` : ""}`
@@ -325,7 +387,7 @@ try {
 		checkNote = lastText();
 		// 실측(2026-10-06): 점검에서 '없음'을 표시하고 "도구 사용 계획: search_regs(…)"라고 **글로만** 쓴 채
 		// 실제 호출 없이 턴을 끝냈다 → 최종 답이 '확인되지 않습니다'. 그런 경우에만 1회 재촉한다.
-		if (toolCalls.length === before && /없음|search_regs|read_article|list_articles|search_records|read_record/.test(checkNote)) {
+		if (toolCalls.length === before && /없음|search_regs|read_article|list_articles|search_records|read_record|search_kb|read_source|open_card|playbook/.test(checkNote)) {
 			nudged = true;
 			await session.prompt(
 				input.nudgePrompt ??

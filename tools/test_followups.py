@@ -57,6 +57,41 @@ def test_no_deadline_when_already_asked():
     assert not any("기한" in x.get("label", "") for x in s)
 
 
+def _with_deadlines(fake, fn):
+    old = rag_core._state.get("deadline_entries")
+    rag_core._state["deadline_entries"] = fake
+    try:
+        return fn()
+    finally:
+        if old is None:
+            rag_core._state.pop("deadline_entries", None)
+        else:
+            rag_core._state["deadline_entries"] = old
+
+
+# 가상의 규정·기한(실제 값 아님)
+FAKE_DL = {"가상규정": [{"조": "제3조", "의무": "", "n": 9, "unit": "일"},
+                        {"조": "제3조", "의무": "제출", "n": 7, "unit": "일"},
+                        {"조": "제5조", "의무": "신청", "n": 4, "unit": "주"}]}
+
+
+def test_deadline_chip_names_article_and_duty():
+    """⛔ 규정 단위의 막연한 질문('가상규정에서 제출·정산 기한은?') 대신 조문·의무를 집어 묻는다(2026-12-14 실측)."""
+    s = _with_deadlines(FAKE_DL, lambda: rag_core.suggest_followups("가상 휴가 며칠이야?", [{"규정명": "가상규정", "조": "제3조"}]))
+    d = [x for x in s if "기한" in x.get("label", "")]
+    assert d and d[0]["q"] == "가상규정 제3조의 제출 기한은 언제까지인가요?", s
+    assert not any("제출·정산" in x.get("q", "") for x in s)
+
+
+def test_deadline_chip_skips_when_answer_has_it_or_no_article_match():
+    src = [{"규정명": "가상규정", "조": "제3조"}, {"규정명": "가상규정", "조": "제5조"}]
+    s = _with_deadlines(FAKE_DL, lambda: rag_core.suggest_followups("가상 휴가", src, "제출은 7일 이내, 나머지는 9 일"))
+    d = [x for x in s if "기한" in x.get("label", "")]
+    assert d and d[0]["q"] == "가상규정 제5조의 신청 기한은 언제까지인가요?", s
+    s = _with_deadlines(FAKE_DL, lambda: rag_core.suggest_followups("가상 휴가", [{"규정명": "가상규정", "조": "제9조"}]))
+    assert not any("기한" in x.get("label", "") for x in s), "조문이 맞지 않으면 규정 단위 칩을 만들지 않는다"
+
+
 def test_no_approval_suggestion():
     """결재선 제안 금지(기존 카드와 중복 — docs/26)."""
     s = rag_core.suggest_followups("국내출장 결재는 누구까지?", TRIP)
