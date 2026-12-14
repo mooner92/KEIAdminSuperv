@@ -180,7 +180,7 @@ data05 장애면 legacy로 강등한다(답변 공백 없음). 기본값은 lega
 |---|---|
 | 배포 전 상태 | 운영 트리 `/home/mhchoi/kei-dev-0703` main = 49a035f(dev와 동일), 검색 legacy |
 | 반영 방식 | main을 `feat/kurev2-provider`로 **fast-forward**(이 기능 커밋만 — dev의 다른 변경 없음) · 파생 인덱스 3개(article_status·value_store·defterms)는 **백업 영향분만** 교정본으로 교체(§11-1) · `deploy/ecosystem.prod.config.js`에 `RAG_SEARCH_PROVIDER=kurev2`·`KURE_BASE`·`KURE_CA_FILE`·`KURE_API_KEY_FILE`(경로만) |
-| 재시작 | `kei-rag-api`만 — 12:02:47(1차, 7d2ce87) · 12:06:50(2차, fa82196 에이전트 중복 제거 표지 병합 수정). `kei-guide`·3100·기타 서비스 무접촉 |
+| 재시작 | `kei-rag-api`만 — 12:02:47(1차, 61d2dc0) · 12:06:50(2차, 0766596 에이전트 중복 제거 표지 병합 수정). `kei-guide`·3100·기타 서비스 무접촉 |
 | 배포 후 확인 | `/health` status ok · `search_provider=kurev2` · `kure.state=ok`(오류·강등 0) · 3101 랜딩 200·콘텐츠 302·비로그인 채팅 401(게이트 유지) · 루프백 API 확인(무상태 `/v1/chat/completions`, 채팅 기록 없음): 시행일·전결 금액·전결표 행 정리·내부기준 표지·상위법령 분리·현행 확인 노트·백업 근거 0 · 호롱 키 기록물 search/doc 403 유지 |
 | 미확인 | 브라우저 로그인 후 실제 채팅 화면 확인(인증 우회 안 함) |
 | 백업 | `~/horong-kurev2-deploy-20261022/`(700): 배포 전 HEAD·운영 설정·파생 인덱스 4종·PM2 dump/기록(600) · 로컬 태그 `backup/pre-kurev2-20261022` |
@@ -204,7 +204,7 @@ Q1 "퇴직금규정의 현행 시행일 … 부칙 원문 근거"(정상) → Q2
 | 최종 표시 근거 | 금액 판정 스니펫만 남고 별표 원문 근거가 사라짐 | **결함** — 에이전트 `_dedup` 키(규정명, 조)가 라우팅 근거와 별표 근거를 합침 |
 | 거절 판정 | 패널 '답을 드리지 않았다' | **결함** — 화면이 답변 **전체**에서 '확인되지 않'을 찾음. SYSTEM 규칙10이 요구하는 부분 항목 미확인 문구도 전체 거절로 표시 |
 
-### 13-3. 수정(d825381)
+### 13-3. 수정(42bf6ea)
 - `amount_judge`: 업무를 가리키지 않는 말(`_GENERIC` — 업무·금액·원인·승인·집행 …)과 금액 표현을 점수에서 제외,
   **업무 이름(leaf)이 질문에 있어야** 판정(2글자 leaf는 온전한 단어, 3글자+는 3글자 이상 조각). 금액 파싱은 숫자로 시작해야 함.
 - `reg_aids.approval_scope` + `rag_core`(`RAG_APPROVAL_SCOPE`, 기본 on): **전결권자를 묻고(AUTH_Q_RE) 금액이 있는데 금액 판정이
@@ -218,7 +218,7 @@ Q1 "퇴직금규정의 현행 시행일 … 부칙 원문 근거"(정상) → Q2
 - 화면(**미배포**, 브랜치 `fix/chat362-web-refused` 0f3f1d4): 근거 패널 거절 배너·부서 문의 안내가 `refused`를 우선 사용,
   판정 없는 메시지는 결론 줄만 보는 근사. 웹 재빌드가 필요해 이번 배포(kei-rag-api만 재시작) 범위 밖.
 - 시도 후 되돌림: 검증 턴(VERIFY_PROMPT)에 '업무 대조' 문장을 더했으나 넓은 전결표 요약 질문(0821)에서 구간 오류가 늘어
-  (작업 사본 2/4회 vs fa82196 0/3회) fa82196 문구로 원복.
+  (작업 사본 2/4회 vs 0766596 0/3회) 0766596 문구로 원복.
 
 ### 13-4. 회귀
 - 단위: `test_approval_scope.py` 11종(합성 볼트 — 우연 토큰 금액 판정 차단·실제 업무 판정 유지·불일치/특정/업무 없음 범위·
@@ -234,13 +234,13 @@ Q1 "퇴직금규정의 현행 시행일 … 부칙 원문 근거"(정상) → Q2
 ### 13-5. 운영 배포 기록(2026-10-23)
 | 항목 | 내용 |
 |---|---|
-| 배포 전 상태 | 운영 트리 main = b5cf19d(실행 코드 fa82196 — b5cf19d는 문서만), 검색 kurev2 |
+| 배포 전 상태 | 운영 트리 main = 5c2eb7e(실행 코드 0766596 — b5cf19d는 문서만), 검색 kurev2 |
 | 반영 방식 | main을 `feat/kurev2-provider` d825381로 **fast-forward**(이 수정 커밋만, 웹 파일 변경 없음) · 인덱스·설정 변경 없음(운영 approval.json·amount_rules.json 등이 격리 시험 사본과 해시 동일함을 확인) |
 | 재시작 | `kei-rag-api`만 — 15:11:33 KST. `kei-guide`·3100(`*-test`)·기타 서비스 무접촉(가동 시각 불변 확인) |
 | 배포 후 확인 | `/health` status ok · `search_provider=kurev2` · `kure.state=ok` · 3101 랜딩 200·콘텐츠 302·비로그인 채팅 401 · 호롱 키 기록물 search/doc **403**(상태·거부 사유만 확인, 본문 비저장) · 루프백 API(무상태 `/v1/chat/completions`, 채팅 기록 없음) 7건 전 항목 통과: 결함 질문 단일·다중턴(에이전트)·단발 — 금액 판정 미발동·업무 확인 근거·다른 업무 단정 없음·업무 확인 요청 노트·전체 거절 아님·현행 확인 경고 / 기존 부칙(가장 늦은 시행일·라우팅·백업 근거 0) / 기존 전결 금액(물품 구입 — 금액 판정 유지·되묻기 없음) / 기존 전결표(행 정리·현행 확인 경고) |
 | 미확인 | 브라우저 로그인 후 실제 채팅 화면(인증 우회 안 함) · 근거 패널 거절 배너는 화면 패치 미배포라 **부분 미확인 답에도 계속 뜰 수 있다** |
-| 백업 | `~/horong-kurev2-deploy-20261023/`(700): 배포 전 HEAD·PM2 상태(600) · 로컬 태그 `backup/pre-chat362-20261023`(b5cf19d) |
-| 되돌리기 | 운영 트리를 b5cf19d로 되돌림(`git -C <운영 트리> reset --hard b5cf19d`) → `pm2 restart <운영 트리>/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`). 업무 확인 근거만 끄려면 설정에 `RAG_APPROVAL_SCOPE=0` 후 같은 재시작 |
+| 백업 | `~/horong-kurev2-deploy-20261023/`(700): 배포 전 HEAD·PM2 상태(600) · 로컬 태그 `backup/pre-chat362-20261023`(5c2eb7e) |
+| 되돌리기 | 운영 트리를 b5cf19d로 되돌림(`git -C <운영 트리> reset --hard 5c2eb7e`) → `pm2 restart <운영 트리>/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`). 업무 확인 근거만 끄려면 설정에 `RAG_APPROVAL_SCOPE=0` 후 같은 재시작 |
 
 ### 13-6. 남은 항목
 - ~~화면 거절 배너·부서 문의 안내 수정(0f3f1d4) 미배포~~ → §14에서 반영(2026-10-23 17:09).
@@ -251,31 +251,31 @@ Q1 "퇴직금규정의 현행 시행일 … 부칙 원문 근거"(정상) → Q2
 ## 14. 화면 반영 — 거절 배너·진행 단계 문구(2026-10-23 웹 재빌드)
 ### 14-1. 바뀐 것
 - 근거 패널 거절 배너·부서 문의 안내: 메시지의 서버 판정 `refused`(§13-3, `is_full_refusal`)를 우선 사용. 판정 없는 메시지(스트리밍 중)는
-  결론 줄 근사(`isRefusalHead`). `refused`는 `_msg()`가 읽을 때마다 계산하므로 예전 대화도 값을 받는다. — c8e4865(0f3f1d4 재적용)
+  결론 줄 근사(`isRefusalHead`). `refused`는 `_msg()`가 읽을 때마다 계산하므로 예전 대화도 값을 받는다. — 69c6914(0f3f1d4 재적용)
 - 에이전트 진행 단계 문구: 검색 단계 서버 라벨이 에이전트가 만든 **검색어 원문**을 `‘…’(으)로 규정을 더 찾는 중…`으로 보여 주고 있었다.
   화면이 서버 라벨 대신 단계별 사용자용 문구를 다시 만든다(`web/lib/chatDisplay.progressText`) — 검색 단계는 '관련 규정을 더 찾는 중…',
   규정명·조문은 한글·숫자·괄호류의 짧은 이름일 때만, 영문·경로·주소·기호가 섞이면 '규정 원문을 읽는 중…', 모르는 단계는 '처리하는 중…'.
-  백엔드(`agent_core.progress_label`)는 그대로 — kei-rag-api 재시작 없이 화면에서 거른다. — 0b2fa19
+  백엔드(`agent_core.progress_label`)는 그대로 — kei-rag-api 재시작 없이 화면에서 거른다. — 994027b
 - 진행 단계 목록 자체(af83907)는 **이미 10-07 빌드에 들어 있었다**(현재 빌드와 main 재빌드의 채팅 청크가 정규화 후 동일).
 
 ### 14-2. 배포 기록
 | 항목 | 내용 |
 |---|---|
-| 소스 | 운영 main 15169fe → 0b2fa19 fast-forward(웹 4파일: ChatApp.tsx·api.ts·lib/chatDisplay.ts·scripts/test-chat-display.mts) |
-| 빌드 | 별도 위치 `~/horong-web-build-20261023/B/web`(운영 web 사본·node_modules/tools는 운영 경로 링크) · `NEXT_PUBLIC_BUILD_ID=0b2fa19 VAULT_DIR=<운영 볼트> npm run build`(Node 22) **41초** |
+| 소스 | 운영 main 33cea99 → 994027b fast-forward(웹 4파일: ChatApp.tsx·api.ts·lib/chatDisplay.ts·scripts/test-chat-display.mts) |
+| 빌드 | 별도 위치 `~/horong-web-build-20261023/B/web`(운영 web 사본·node_modules/tools는 운영 경로 링크) · `NEXT_PUBLIC_BUILD_ID=994027b VAULT_DIR=<운영 볼트> npm run build`(Node 22) **41초** |
 | 차이 비교 | 현재 out ↔ main 재빌드(A) ↔ 새 빌드(B), 빌드 ID·청크 해시·모듈 번호 정규화. 예상 밖 화면 변경 없음 — 채팅 청크(배너·진행 문구)·버전 표기·패치노트 2건·'추가 기능' 최근 노트·개정 파급의 위임전결규정 링크(백업 사본→현행)·위임전결규정 문서 정의 4→1(백업 유래 제거)·품질 게시판 사본(원래 직서빙) |
 | 교체 | 17:09:28 — 운영 `web/out`을 통째로 `~/horong-web-build-20261023/out.backup-401e8e1`로 이동(2,998파일) 후 새 out 이동(같은 파일시스템 rename) |
 | 재시작 | `kei-guide`만 17:09:31. kei-rag-api(15:11:33)·3100·기타 PM2 무접촉 |
-| 배포 후 | 랜딩 200 · 콘텐츠 302 · 비로그인 채팅 401 · 랜딩 자원 19개·빌드 매니페스트 전 청크 200 · kei-guide 오류 로그 없음 · kei-rag-api health ok(kurev2, 오류 0) · 화면 버전 v.0b2fa19 · 루프백 refused(`_msg`와 같은 함수): chat362 유형 false, 표준 거절 3건 true |
+| 배포 후 | 랜딩 200 · 콘텐츠 302 · 비로그인 채팅 401 · 랜딩 자원 19개·빌드 매니페스트 전 청크 200 · kei-guide 오류 로그 없음 · kei-rag-api health ok(kurev2, 오류 0) · 화면 버전 v.994027b · 루프백 refused(`_msg`와 같은 함수): chat362 유형 false, 표준 거절 3건 true |
 | 시험 | tsc · 단위 8벌 · `test-chat-display.mts` 41종(백엔드 실제 라벨 포함) · `eval/regress_chat362.py both` · 실렌더 `verify-refusal-banner.mjs` 24종(가짜 API — 배너 유무·근거 목록·현행 경고·금액 안내·진행 목록의 완료/강등/오류/중단) |
 | 미확인 | 로그인 후 실제 화면(별도 확인 예정) |
 
 ### 14-3. 되돌리기
 ```
 S=$HOME/horong-web-build-20261023
-mv /home/mhchoi/kei-dev-0703/web/out $S/out.failed-0b2fa19 && mv $S/out.backup-401e8e1 /home/mhchoi/kei-dev-0703/web/out
+mv /home/mhchoi/kei-dev-0703/web/out $S/out.failed-994027b && mv $S/out.backup-401e8e1 /home/mhchoi/kei-dev-0703/web/out
 pm2 restart /home/mhchoi/kei-dev-0703/deploy/ecosystem.prod.config.js --only kei-guide
-git -C /home/mhchoi/kei-dev-0703 reset --hard 15169fe   # (선택) 웹 소스까지 — 백엔드 코드는 15169fe와 동일
+git -C /home/mhchoi/kei-dev-0703 reset --hard 33cea99   # (선택) 웹 소스까지 — 백엔드 코드는 15169fe와 동일
 ```
 
 ### 14-4. 남은 항목
@@ -287,7 +287,7 @@ git -C /home/mhchoi/kei-dev-0703 reset --hard 15169fe   # (선택) 웹 소스까
 ### 15-1. 결정·배경
 - 2026-11-13 10:30 data05 정책 변경으로 호롱 키에 `records:read` 부여. **사용자 결정: 호롱은 원내 전용이므로 기록물 검색을 연다** —
   이전 방침("기록물 검색 도구는 넣지 않는다")과 data05 `CONNECT_HORONG.md`의 "규정 조회뿐"을 대체. 주소·키·CA 불변(재발급 없음).
-- 사전 확인(읽기만): ① 운영 커밋 878ac89(변경 없음) ② 외부 경로 — Cloudflare 터널 `seekei.excusa.uk → localhost:3101`이 있으나
+- 사전 확인(읽기만): ① 운영 커밋 5837522(변경 없음) ② 외부 경로 — Cloudflare 터널 `seekei.excusa.uk → localhost:3101`이 있으나
   Cloudflare Access(팀 정책, 원내 메일만 통과) + 호롱 로그인 뒤 → 사용자가 "상관없음"으로 확정. Tailscale은 serve/funnel 없음.
   ③ 답변 모델 = 사내 Ollama(127.0.0.1:11436·11438, Qwen3.5-9B), 에이전트 러너 외부망 차단 ④ data05 `GET /v1/tools` 8개 —
   `kure_records_search`·`kure_records_doc` 확인.
@@ -321,12 +321,12 @@ git -C /home/mhchoi/kei-dev-0703 reset --hard 15169fe   # (선택) 웹 소스까
 ### 15-5. 운영 배포 기록(2026-11-13)
 | 항목 | 내용 |
 |---|---|
-| 반영 | 운영 main 878ac89 → e4cb4f4 fast-forward(이 기능 커밋만) · 운영 설정 `KURE_RECORDS_ENABLED=1` |
+| 반영 | 운영 main 5837522 → 1486d0e fast-forward(이 기능 커밋만) · 운영 설정 `KURE_RECORDS_ENABLED=1` |
 | 재시작 | `kei-rag-api`만 11:36:45. kei-guide·3100·기타 PM2·nginx 무접촉(가동 시각 불변) |
 | 배포 후 | `/health` ok(kurev2·오류 0) · `records` enabled·ok · data05 점검 9/9(규정 200·`records/search` 200·`records/doc` 200·`/v1/metrics` 403) · 3101 랜딩 200·콘텐츠 302·비로그인 채팅 401 · 루프백 3문항 통과(사례형 `search_records`→`read_record`, 규정형 `read_article`→`list_articles`, 없음형 `search_records`) · `x_records` 없는 요청은 기록물 도구 미사용 · 새 로그는 `[records] <도구> status ms`뿐 |
 | 미확인 | 로그인 후 채팅 화면(진행 표시·근거 패널의 기록물 카드) |
-| 백업 | `~/horong-records-deploy-20261113/`(700): 배포 전 HEAD·운영 설정·PM2 상태(600) · 로컬 태그 `backup/pre-records-20261113`(878ac89) |
-| 되돌리기 | ① 기록물만 끄기: 운영 설정 `KURE_RECORDS_ENABLED`를 `"0"`으로 → `pm2 restart /home/mhchoi/kei-dev-0703/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`) ② 코드까지: `git -C /home/mhchoi/kei-dev-0703 reset --hard 878ac89` 후 같은 재시작 |
+| 백업 | `~/horong-records-deploy-20261113/`(700): 배포 전 HEAD·운영 설정·PM2 상태(600) · 로컬 태그 `backup/pre-records-20261113`(5837522) |
+| 되돌리기 | ① 기록물만 끄기: 운영 설정 `KURE_RECORDS_ENABLED`를 `"0"`으로 → `pm2 restart /home/mhchoi/kei-dev-0703/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`) ② 코드까지: `git -C /home/mhchoi/kei-dev-0703 reset --hard 5837522` 후 같은 재시작 |
 
 ## 16. 새 data05 서버(adminkb)로 교체(2026-12-13)
 ### 16-1. 배경
@@ -432,13 +432,13 @@ git -C /home/mhchoi/kei-dev-0703 reset --hard 15169fe   # (선택) 웹 소스까
 | 항목 | 내용 |
 |---|---|
 | 계기 | 운영 `/health` degraded — 12-10 무렵부터 옛 키(`kure_horong.key`)가 새 서버에서 401, 검색이 매번 legacy로 강등(강등 2,477회 실측). 운영자: "둘다 같은 검색 시스템이 적용되어야 해. 디자인만 다르게"(3101 새 화면·3100 예전 화면 모두 API 9001) |
-| 반영 | `fix/adminkb-regs`(3423275) → dev → main `--no-ff`(v1.16.0) · 운영 설정 `KURE_API_KEY_FILE`=새 키 경로·`KURE_RERANK=1`·`KURE_RECORDS_ENABLED=0`(새 서버에 `/v1/records` 없음 404)·`KURE_KB_ENABLED=0`(통합 지식은 사용자 결정 후) — 미리보기 3199와 같은 검색 설정 |
+| 반영 | `fix/adminkb-regs`(797b4b1) → dev → main `--no-ff`(v1.16.0) · 운영 설정 `KURE_API_KEY_FILE`=새 키 경로·`KURE_RERANK=1`·`KURE_RECORDS_ENABLED=0`(새 서버에 `/v1/records` 없음 404)·`KURE_KB_ENABLED=0`(통합 지식은 사용자 결정 후) — 미리보기 3199와 같은 검색 설정 |
 | 재시작 | `kei-rag-api`만 16:09:24 → 16:09:42 `/health` 200. kei-guide·kei-guide-classic·기타 무접촉. pm2 저장(미리보기 제외) |
 | 배포 후 | `/health` ok(degraded 해소) · kure ok·오류 0·강등 0 · records/kb off · 3101·3100 첫 화면 200·문서 302·비로그인 채팅 401·`/api/rag/health` ok · 루프백 3문항(무상태 `kei-agent`, 채팅 기록 없음): 근거 제공자 kurev2·강등 표지 0 · 단위 시험 15종 통과 |
 | 관찰 | 전결 질문 1건("연구용 물품 구매 전결권자")이 위임전결 표를 근거로 못 잡아 '규정에서 확인되지 않습니다'로 답함 — 배포 결함 아님(검색 품질 과제) |
 | 미확인 | 로그인 후 채팅 화면(운영이라 verify 미실행) |
-| 백업 | `~/horong-adminkb-deploy-20261214/`(700): 배포 전 HEAD·운영 설정·health·PM2 상태(600) · 로컬 태그 `backup/pre-adminkb-20261214`(3fe0612) |
-| 되돌리기 | ① 검색만 legacy로: 운영 설정 `RAG_SEARCH_PROVIDER: "legacy"` → `pm2 restart /home/mhchoi/kei-dev-0703/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`) ② 코드까지: `git -C /home/mhchoi/kei-dev-0703 reset --hard 3fe0612` 후 같은 재시작 → pm2 저장(미리보기 제외) |
+| 백업 | `~/horong-adminkb-deploy-20261214/`(700): 배포 전 HEAD·운영 설정·health·PM2 상태(600) · 로컬 태그 `backup/pre-adminkb-20261214`(902ed46) |
+| 되돌리기 | ① 검색만 legacy로: 운영 설정 `RAG_SEARCH_PROVIDER: "legacy"` → `pm2 restart /home/mhchoi/kei-dev-0703/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`) ② 코드까지: `git -C /home/mhchoi/kei-dev-0703 reset --hard 902ed46` 후 같은 재시작 → pm2 저장(미리보기 제외) |
 
 ## 17. 통합 지식 연결 — 정리 카드·대표 페이지·플레이북(2026-12-14, 미리보기)
 ### 17-1. 결정·배경
