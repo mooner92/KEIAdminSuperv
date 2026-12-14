@@ -13,18 +13,15 @@ import { BUILD_ID, CORPUS_AS_OF } from "../lib/site";
 import { track } from "../lib/track";
 import styles from "./Layout.module.css";
 
-/* 호롱 v2 앱 셸(design/horong-v2, feat/spotify-v2) — Spotify식 플로팅 패널 구조.
- *   [사이드바 288px: 내비 패널 + 대화 라이브러리 패널] + [메인 패널(상단바 + 콘텐츠)]
- * 상단 GNB·유리 헤더·하단 푸터는 폐기 — 그 정보(기준일·빌드ID·도움말·의견…)는
- * 사이드바 보조 내비와 사이드바 푸터로 이동. 라우트는 전부 보존.
+/* 호롱 v4 앱 셸 '회색 한 장'(docs/76 §11·§12) — 소개 페이지와 같은 문법.
+ *   [사이드바 248px: 바탕(--app-ground) 위에 바로 놓인 알약 내비 + 최근 대화] + [본문 한 장(28px 패널)]
+ * v3까지의 '패널 셋'(내비·대화·본문)을 '바탕 + 한 장'으로 줄였다 — 내비는 소개 페이지의 알약처럼 떠 있고,
+ * 읽고 쓰는 것은 전부 한 장 안에서. 상단바 왼쪽 = 경로(breadcrumb), 오른쪽 = 상태·계정. 라우트는 전부 보존.
  * 비로그인: 사이드바 없이 풀블리드(랜딩이 자체 구성 — 사용자 확정 "소개는 유지").
  *
  * 대화 라이브러리: 목록 fetch는 여기(전역)서, 선택은 `/?chat=<id>`로 ChatApp에 전달.
  * ⚠ 갱신 신호: ChatApp이 대화 생성·삭제·제목변경 시 'kei-chats-changed' 이벤트를 쏘면 재로드(PR3).
  */
-
-/** 분류색 6종 순환 — 라이브러리 커버 타일(콘텐츠의 색, Spotify 앨범아트 역할) */
-const COVER_ACCENTS = ["규정집", "가이드", "용어집", "시스템", "대외업무", "상위법령"];
 
 export default function Layout({
   children,
@@ -166,69 +163,59 @@ export default function Layout({
 
   return (
     <div className={styles.root} data-fill={fill ? "" : undefined} data-mshell={mshell ? "" : undefined} data-collapsed={collapsed ? "" : undefined}>
-      {/* ── 사이드바 ── */}
-      <aside className={styles.sidebar}>
-        {/* 패널 A — 내비 */}
-        <div className={styles.panelNav}>
-          <div className={styles.brandRow}>
-            <Link href="/" className={styles.brand}>
-              <HorongMark size={26} />
-              <span className={styles.brandText}>호롱</span>
-              <span className={styles.brandSub}>KEI 행정 가이드</span>
-            </Link>
-            <button type="button" className={styles.collapseBtn} onClick={toggleSidebar}
-              title={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
-              aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"} aria-expanded={!collapsed}>
-              {collapsed ? "»" : "«"}
-            </button>
-          </div>
-          <nav className={styles.nav} aria-label="주 메뉴">
-            <Link href="/" className={nav("/")} aria-current={pathname === "/" ? "page" : undefined} title="질문하기">
-              <IconChat /><span>질문하기</span>
-            </Link>
-            <Link href="/browse/" className={nav("/browse")} aria-current={pathname.startsWith("/browse") ? "page" : undefined} title="문서 찾기">
-              <IconSearch /><span>문서 찾기</span>
-            </Link>
-            {eventsOn ? (
-              <Link href="/now/" className={nav("/now")} aria-current={pathname.startsWith("/now") ? "page" : undefined} title="업무 도구">
-                <IconGrid /><span>업무 도구</span>
-              </Link>
-            ) : null}
-          </nav>
-          <div className={styles.navRule} role="separator" />
-          <nav className={styles.subNav} aria-label="보조 메뉴">
-            {eventsOn ? <Link href="/calendar/" className={nav("/calendar")}><IconCalendar size={17} /><span>업무 캘린더</span></Link> : null}
-            {approvalNav ? <Link href="/approval/" className={nav("/approval")}><IconCheck size={17} /><span>결재선 판정기</span></Link> : null}
-            {travelNav ? <Link href="/travel/" className={nav("/travel")}><IconCalendar size={17} /><span>여비 계산기</span></Link> : null}
-            {gianNav ? <Link href="/gian/" className={nav("/gian")}><IconDoc size={17} /><span>기안 도우미</span></Link> : null}
-            <Link href="/help/" className={nav("/help")} onClick={closeHelp} aria-pressed={onHelp}>
-              <IconDoc size={17} /><span>{onHelp ? "도움말 닫기" : "도움말"}</span>
-            </Link>
-            {feedbackOn ? <Link href="/feedback/" className={nav("/feedback")}><IconSend size={17} /><span>의견 보내기</span></Link> : null}
-            {isAdmin ? <Link href="/admin/" className={nav("/admin")}><IconShield size={17} /><span>관리자</span></Link> : null}
-          </nav>
+      {/* ── 사이드바 — 바탕 위 알약 내비(패널 없음) ── */}
+      <aside className={styles.sidebar} aria-label="사이드바">
+        <div className={styles.brandRow}>
+          <Link href="/" className={styles.brand} title="호롱 — KEI 행정 가이드">
+            <HorongMark size={28} />
+            <span className={styles.brandText}>호롱</span>
+          </Link>
+          <button type="button" className={styles.collapseBtn} onClick={toggleSidebar}
+            title={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
+            aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"} aria-expanded={!collapsed}>
+            {collapsed ? "»" : "«"}
+          </button>
         </div>
+        <Link href="/?new=1" className={styles.newChat} title="새 대화">
+          <IconPlus size={16} /><span>새 대화</span>
+        </Link>
+        <nav className={styles.nav} aria-label="주 메뉴">
+          <Link href="/" className={nav("/")} aria-current={pathname === "/" ? "page" : undefined} title="질문하기">
+            <IconChat size={19} /><span>질문하기</span>
+          </Link>
+          <Link href="/browse/" className={nav("/browse")} aria-current={pathname.startsWith("/browse") ? "page" : undefined} title="문서 찾기">
+            <IconSearch size={19} /><span>문서 찾기</span>
+          </Link>
+          {eventsOn ? (
+            <Link href="/now/" className={nav("/now")} aria-current={pathname.startsWith("/now") ? "page" : undefined} title="업무 도구">
+              <IconGrid size={19} /><span>업무 도구</span>
+            </Link>
+          ) : null}
+        </nav>
+        <p className={styles.eyebrow}>도구</p>
+        <nav className={styles.subNav} aria-label="보조 메뉴">
+          {eventsOn ? <Link href="/calendar/" className={nav("/calendar")} title="업무 캘린더"><IconCalendar size={17} /><span>업무 캘린더</span></Link> : null}
+          {approvalNav ? <Link href="/approval/" className={nav("/approval")} title="결재선 판정기"><IconCheck size={17} /><span>결재선 판정기</span></Link> : null}
+          {travelNav ? <Link href="/travel/" className={nav("/travel")} title="여비 계산기"><IconCalendar size={17} /><span>여비 계산기</span></Link> : null}
+          {gianNav ? <Link href="/gian/" className={nav("/gian")} title="기안 도우미"><IconDoc size={17} /><span>기안 도우미</span></Link> : null}
+          <Link href="/help/" className={nav("/help")} onClick={closeHelp} aria-pressed={onHelp} title="도움말">
+            <IconDoc size={17} /><span>{onHelp ? "도움말 닫기" : "도움말"}</span>
+          </Link>
+          {feedbackOn ? <Link href="/feedback/" className={nav("/feedback")} title="의견 보내기"><IconSend size={17} /><span>의견 보내기</span></Link> : null}
+          {isAdmin ? <Link href="/admin/" className={nav("/admin")} title="관리자"><IconShield size={17} /><span>관리자</span></Link> : null}
+        </nav>
 
-        {/* 패널 B — 대화 라이브러리 */}
-        <div className={styles.panelLib}>
-          <div className={styles.libHead}>
-            <span className={styles.libTitle}>대화</span>
-            <Link href="/?new=1" className={styles.libNew} aria-label="새 대화" title="새 대화"><IconPlus size={15} /></Link>
-          </div>
+        {/* 최근 대화 — 글자만(v3의 색 타일 커버 폐기: 같은 글자 타일이 줄지어 시끄러웠다) */}
+        <div className={styles.lib}>
+          <p className={styles.eyebrow}>최근 대화</p>
           <ul className={styles.libList}>
-            {chats.map((c, i) => (
+            {chats.map((c) => (
               <li key={c.id}>
                 <Link
                   href={`/?chat=${c.id}`}
                   className={activeChat === c.id ? `${styles.libRow} ${styles.libRowActive}` : styles.libRow}
+                  aria-current={activeChat === c.id ? "page" : undefined}
                 >
-                  <span
-                    className={styles.libCover}
-                    style={{ background: `color-mix(in srgb, var(--accent-${COVER_ACCENTS[i % COVER_ACCENTS.length]}) 18%, transparent)`, color: `var(--accent-${COVER_ACCENTS[i % COVER_ACCENTS.length]})` }}
-                    aria-hidden
-                  >
-                    {(c.title || "새").slice(0, 1)}
-                  </span>
                   <span className={styles.libName}>{c.title || "새 대화"}</span>
                   <button type="button" className={styles.libDel} onClick={(e) => removeChat(c.id, e)}
                     title="대화 삭제" aria-label={`대화 삭제: ${c.title || "새 대화"}`}>✕</button>
@@ -237,21 +224,21 @@ export default function Layout({
             ))}
             {chats.length === 0 ? <li className={styles.libEmpty}>아직 대화가 없어요</li> : null}
           </ul>
-          {latestNote ? (
-            <div className={styles.noteCard}>
-              <Link href={`/changelog/#${latestNote.id}`} className={styles.noteLink}>✨ {latestNote.요약}</Link>
-              <button className={styles.noteClose} onClick={dismissNote} aria-label="업데이트 알림 닫기">✕</button>
-            </div>
-          ) : null}
-          <div className={styles.libFoot}>
-            <span title="이 날짜 기준의 행정 문서 원문을 근거로 답합니다.">문서 기준일 {CORPUS_AS_OF}</span>
-            <span className={styles.libFootRow}>
-              {brandOn ? <Link href="/brand/">브랜드</Link> : null}
-              {landingOn ? <Link href="/about/">소개</Link> : null}
-              {helpHub ? <Link href="/help/#faq">FAQ</Link> : null}
-              <span title="배포 빌드 식별자">v.{BUILD_ID}</span>
-            </span>
+        </div>
+        {latestNote ? (
+          <div className={styles.noteCard}>
+            <Link href={`/changelog/#${latestNote.id}`} className={styles.noteLink}>{latestNote.요약}</Link>
+            <button className={styles.noteClose} onClick={dismissNote} aria-label="업데이트 알림 닫기">✕</button>
           </div>
+        ) : null}
+        <div className={styles.libFoot}>
+          <span title="이 날짜 기준의 행정 문서 원문을 근거로 답합니다.">문서 기준일 {CORPUS_AS_OF}</span>
+          <span className={styles.libFootRow}>
+            {brandOn ? <Link href="/brand/">브랜드</Link> : null}
+            {landingOn ? <Link href="/about/">소개</Link> : null}
+            {helpHub ? <Link href="/help/#faq">FAQ</Link> : null}
+            <span title="배포 빌드 식별자">v.{BUILD_ID}</span>
+          </span>
         </div>
       </aside>
 
@@ -259,7 +246,11 @@ export default function Layout({
       <div className={styles.mainPanel}>
         <div className={styles.topbar}>
           {/* 전역 검색 폐지(2026-07-28 사용자 피드백): 채팅 입력창과 혼동되고,
-              문서 찾기 화면에 자체 검색이 있어 중복이었다. 상단바는 상태 표시만 남긴다. */}
+              문서 찾기 화면에 자체 검색이 있어 중복이었다. v4: 왼쪽 = 경로(또는 휴대폰 로고), 오른쪽 = 상태·계정 */}
+          <Link href="/" className={styles.mBrand} aria-label="호롱 처음으로"><HorongMark size={24} /><span>호롱</span></Link>
+          {breadcrumb ? (
+            <nav className={styles.crumbBar} aria-label="breadcrumb">{breadcrumb}</nav>
+          ) : <span className={styles.topSpacer} />}
           <div className={styles.topRight}>
             {isAdmin && feedbackOn && maintUnread > 0 ? (
               <Link href="/admin/#reports" className={styles.maintBell}
@@ -271,9 +262,6 @@ export default function Layout({
             <AccountMenu />
           </div>
         </div>
-        {breadcrumb ? (
-          <nav className={styles.crumbBar} aria-label="breadcrumb">{breadcrumb}</nav>
-        ) : null}
         <main className={fill ? styles.mainFill : styles.main}>
           {bleed ? children : <div className={fill ? styles.innerFill : styles.inner}>{children}</div>}
         </main>

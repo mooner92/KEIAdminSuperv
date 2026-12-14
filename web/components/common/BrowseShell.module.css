@@ -3,25 +3,27 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: 252px 1fr;
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-5);
+  gap: 28px;
   overflow: hidden;
 }
 .side {
+  /* v4: 필터 = 안개빛 면(테두리·그림자 없음, 소개 페이지 mist 패널 문법) */
   min-height: 0;
   overflow-y: auto;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  padding: var(--space-4) var(--space-4) var(--space-5);
+  background: var(--color-field-bg);
+  border: none;
+  border-radius: 24px;
+  box-shadow: none;
+  padding: 20px 14px 24px;
+  scrollbar-width: thin;
 }
-.sideHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-3); }
-.sideTitle { font-size: 14px; font-weight: 800; color: var(--color-text); }
+.sideHead { display: flex; align-items: center; justify-content: space-between; margin: 0 6px var(--space-3); }
+.sideTitle { font-size: 15px; font-weight: 600; color: var(--color-text); letter-spacing: -0.01em; }
 .reset {
-  border: none; background: var(--color-bg-subtle); color: var(--color-text-secondary);
-  font-size: 12px; font-weight: 600; border-radius: 999px; padding: var(--space-1) var(--space-3);
+  border: none; background: var(--color-bg); color: var(--color-text-secondary);
+  font: inherit; font-size: 12px; font-weight: 500; border-radius: 999px; padding: 4px 12px;
   cursor: pointer; transition: var(--transition-ui), transform 0.12s ease;
 }
 .reset:hover { color: var(--color-primary); }
@@ -33,10 +35,11 @@
 .pagedFill > div { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .scrollArea {
   flex: 1; min-height: 0; overflow-y: auto;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  scrollbar-width: thin;
 }
 .mToggle { display: none; }
 @media (max-width: 760px) {

@@ -1,18 +1,19 @@
 /* 검색 입력(docs/37 D1) — TDS SearchField 룩 복제. 시맨틱 토큰만 */
 .wrap {
+  /* v4: 알약 검색창 — 안개빛 면, 포커스 때만 기능색 안쪽 링 */
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 14px;
-  border-radius: 12px;
+  gap: 10px;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
   background: var(--color-field-bg);
-  border: 1.5px solid transparent;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  border: none;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
 }
 .wrap:focus-within {
-  border-color: var(--color-primary);
-  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1.5px var(--color-primary);
+  background: var(--color-bg);
 }
 .icon { flex: 0 0 auto; color: var(--color-text-tertiary); }
 .input {

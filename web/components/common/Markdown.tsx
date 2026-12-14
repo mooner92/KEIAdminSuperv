@@ -1,5 +1,6 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { fixCjkEmphasis } from "../../lib/cjkEmphasis";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useFlag } from "../../lib/flags";
@@ -178,7 +179,7 @@ export default function Markdown({
             dangerouslySetInnerHTML={{ __html: sanitizeTable(sg.text) }} />
         ) : (
           <ReactMarkdown key={i} remarkPlugins={[[remarkGfm, { singleTilde: false }]]} components={components}>
-            {sg.text}
+            {fixCjkEmphasis(sg.text)}
           </ReactMarkdown>
         )
       )}

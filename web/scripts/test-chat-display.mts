@@ -2,7 +2,7 @@
 //   실행: cd web && node --experimental-strip-types scripts/test-chat-display.mts
 //   (선택) PROGRESS_LABELS_JSON=<파일> — 백엔드 agent_core.progress_label이 실제로 만든 [{stage,label}] 목록도 함께 검사
 import fs from "node:fs";
-import { isRefusalHead, isRefusedMessage, progressText } from "../lib/chatDisplay.ts";
+import { isRefusalHead, isRefusedMessage, progressText, stepSummary } from "../lib/chatDisplay.ts";
 
 const fails: string[] = [];
 const ok = (c: boolean, m: string) => { console.log((c ? "✅ " : "❌ ") + m); if (!c) fails.push(m); };
@@ -38,6 +38,9 @@ for (const [t, name] of [[full, "전체 거절"], [noteThenFull, "노트 뒤 전
 const P = (stage: string, label: string) => progressText({ stage, label });
 ok(P("start", "질문을 살펴보는 중…") === "질문을 살펴보는 중…", "start");
 ok(P("seed", "관련 규정 3건을 찾았어요") === "관련 규정 3건을 찾았어요", "seed 건수 유지");
+ok(P("seed", "관련 규정 13건 · 통합 지식 3건을 찾았어요") === "관련 규정 13건 · 통합 지식 3건을 찾았어요", "seed — 통합 지식 건수 유지");
+ok(P("seed", "관련 규정 5건 · 통합 지식 0건을 찾았어요") === "관련 규정 5건을 찾았어요", "seed — 통합 지식 0건은 말하지 않음");
+ok(progressText({ stage: "seed", label: "관련 규정 4건을 찾았어요", kb: 2 }) === "관련 규정 4건 · 통합 지식 2건을 찾았어요", "seed — kb 필드만 따로 와도 반영");
 ok(P("check", "근거가 충분한지 점검하는 중…") === "근거가 충분한지 점검하는 중…", "check");
 const q = P("tool", "‘위탁연구 변경 승인 전결 금액’(으)로 규정을 더 찾는 중…");
 ok(q === "관련 규정을 더 찾는 중…" && !q.includes("‘") && !q.includes("위탁연구"), "검색 단계 — 내부 검색어 비노출");
@@ -59,6 +62,16 @@ const BANNED = /[A-Za-z]|\/|:\d|‘|’|data0\d/;
 const samples = ["start", "seed", "check", "answer", "verify", "fallback", "x"].map((s) => P(s, "‘q’ /home a:1"))
   .concat([P("tool", "‘q’(으)로 규정을 더 찾는 중…"), P("tool", "a/b 원문을 읽는 중…"), P("tool", "a 목차를 살펴보는 중…")]);
 ok(samples.every((t) => !BANNED.test(t)), "모든 단계 문구 — 영문·경로·포트·검색어 따옴표 없음");
+
+// ── 끝난 답변 위 요약 한 줄 ──
+const T = (stage: string, label: string, kb?: number) => ({ stage, label: progressText({ stage, label, kb }) });
+const run = [T("start", ""), T("seed", "관련 규정 13건 · 통합 지식 3건을 찾았어요"), T("check", ""),
+  T("tool", "‘q’(으)로 규정을 더 찾는 중…"), T("tool", "복무규정 제17조의4 원문을 읽는 중…"), T("tool", "여비규정 목차를 살펴보는 중…"),
+  T("answer", ""), T("verify", "")];
+ok(stepSummary(run) === "규정 13건·통합 지식 3건 찾음 · 1번 더 찾음 · 원문 1건 읽음 · 목차 1곳 살펴봄 · 검증함", "요약 — 셀 수 있는 것만 짧게");
+ok(stepSummary([T("start", ""), T("seed", "관련 규정 3건을 찾았어요"), T("answer", "")]) === "규정 3건 찾음", "요약 — 통합 지식 없음");
+ok(stepSummary([]) === "답변 준비 과정", "요약 — 단계 없음");
+ok(!BANNED.test(stepSummary(run)), "요약 — 영문·경로·검색어 없음");
 
 // (선택) 백엔드가 실제로 만든 라벨
 const real = process.env.PROGRESS_LABELS_JSON;

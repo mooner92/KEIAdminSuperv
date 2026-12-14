@@ -39,9 +39,9 @@
 .target { font-size: 11px; font-weight: 700; color: var(--color-primary-strong); background: var(--color-primary-weak); border-radius: 999px; padding: 1px 8px; }
 .result { font-size: 12.5px; color: var(--color-text-secondary); display: flex; align-items: center; gap: 6px; }
 .owner {
-  /* 호롱 4c — 전결권자 = 그라데이션 틴트 알약 */
+  /* 전결권자 = 기능색 틴트 알약(v3 단색 — P7) */
   display: inline-block; padding: 2px 12px; border-radius: 999px;
-  background: linear-gradient(135deg, rgba(242, 112, 29, 0.14), rgba(249, 168, 37, 0.1));
+  background: var(--color-primary-weak);
   color: var(--color-primary-strong); font-weight: 800;
 }
 .consult { font-size: 10.5px; font-weight: 700; color: var(--color-warning); border: 1px solid var(--color-warning); border-radius: 999px; padding: 0 7px; }

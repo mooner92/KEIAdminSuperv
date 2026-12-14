@@ -7,13 +7,15 @@ import ApprovalDrawer from "./ApprovalDrawer";
 import { api, type ChatMeta, type Message, type ProgressStep, type Source, type Suggestion, type User } from "../lib/api";
 import type { DocMeta } from "../lib/vault";
 import type { JourneyChip } from "../lib/api";
-import HorongMark from "./common/HorongMark";
+import HorongTile from "./common/HorongTile";
 import { ThinkingOrb } from "thinking-orbs"; // MIT(Jakub Antalik) — 사용자 지시로 외부 UI 0 원칙의 명시적 예외(CLAUDE.md)
 import { useFlag } from "../lib/flags";
 import { useBackClose } from "../lib/useBackClose";
 import { CORPUS_AS_OF, SITE_NAME } from "../lib/site";
 import { track } from "../lib/track";
 import { isRefusedMessage, progressText } from "../lib/chatDisplay";
+import StepTrail from "./StepTrail";
+import { CheckList, ConflictLine, ExtraSourceCard, GroupHead, citedExtras, collectChecks, groupSources, hasExtraKinds, kindCounts, kindOf, sourceExtraStyles as sx } from "./SourceExtras";
 import styles from "./ChatApp.module.css";
 
 const EXAMPLES = [
@@ -109,6 +111,10 @@ export default function ChatApp({
   // 에이전트 진행 단계(docs/74 §7, 서버 agent_chat 플래그) — "규정을 더 찾는 중…·원문을 읽는 중…"을
   // 쌓아 보여 준다. 답이 1~2분 걸려도 지금 무엇을 하는지 보이게(사용자 요청: Claude처럼 진행 표시).
   const [steps, setSteps] = useState<ProgressStep[]>([]);
+  // 끝난 답변의 준비 과정(메시지 id별) — 서버에 저장되지 않아 이 화면에서 받은 답변에만 남는다
+  const [doneSteps, setDoneSteps] = useState<Record<number, ProgressStep[]>>({});
+  const stepsRef = useRef<ProgressStep[]>([]);
+  const lastRawStepRef = useRef("");
   const abortRef = useRef<AbortController | null>(null); // docs/34 ③: Stop 버튼
   const tempIdRef = useRef(-1000); // 잔존 센티널 회수용 고유 음수 id 발급기
   const [openSlug, setOpenSlug] = useState<string | null>(null);
@@ -226,6 +232,14 @@ export default function ChatApp({
   }, [messages, activeMsgId]);
   // v1 ⑧(S3-#39): 미검수는 카드마다 반복하지 않고 헤더에서 1회 집계(검수상태 값은 불변)
   const reviewedCnt = activeSources.filter((s) => titleToStatus.get(s.규정명) === "검수완료").length;
+  // 통합 지식베이스 근거(정리 카드·일 처리 안내·관행) — 있으면 종류별로 묶고, 건별 확인 항목은 맨 위에 한 번
+  const activeKinds = useMemo(() => kindCounts(activeSources), [activeSources]);
+  const activeChecks = useMemo(() => collectChecks(activeSources), [activeSources]);
+  const grouped = hasExtraKinds(activeSources) || activeChecks.length > 0;
+  const keyIdx = activeSources.findIndex((s) => kindOf(s) === "article"); // 핵심 근거 = 첫 원문(카드는 핵심 근거가 될 수 없다)
+  const [openExtras, setOpenExtras] = useState<Set<string>>(() => new Set());
+  const toggleExtra = (k: string) =>
+    setOpenExtras((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   // 결재 관련 감지: 활성 assistant 답변 + 직전 user 질문에 결재/기안/상신/전결 언급 시
   // "결재선 알아볼까요?" 제안. 질문의 업무 키워드(휴가·출장 등)를 판정기 검색어로 프리셋.
@@ -342,6 +356,8 @@ export default function ChatApp({
     setSending(true);
     setPhase("search"); // docs/34 ③: 2단계 대기 표시 — 근거 수신 전 '검색 중'
     setSteps([]);
+    stepsRef.current = [];
+    lastRawStepRef.current = "";
     const ac = new AbortController();
     abortRef.current = ac;
     track("chat_send"); // 사용량(docs/35) — 질문 텍스트는 절대 안 보냄(이름만)
@@ -363,8 +379,13 @@ export default function ChatApp({
     try {
       await api.sendMessageStream(chatId, q, {
         onProgress: (raw) => {
+          // 같은 서버 이벤트 반복만 거른다(원문 라벨 기준) — 화면 문구가 같아도 다른 원문을 읽었으면 따로 센다(요약 '원문 N건 읽음')
+          const key = `${raw.stage}|${raw.label}`;
+          if (key === lastRawStepRef.current) return;
+          lastRawStepRef.current = key;
           const st = { stage: raw.stage, label: progressText(raw) }; // 서버 라벨 대신 사용자용 문구(내부 검색어 비노출)
-          setSteps((prev) => (prev.length && prev[prev.length - 1].label === st.label ? prev : [...prev, st]));
+          stepsRef.current = [...stepsRef.current, st];
+          setSteps(stepsRef.current);
         },
         onMeta: (sources, user) => {
           setPhase("write"); // 근거 도착 — '답변 작성 중'으로 전환
@@ -377,6 +398,10 @@ export default function ChatApp({
           setMessages((prev) => prev.map((m) => (m.id === STREAM_ID ? { ...m, content: m.content + t } : m)));
         },
         onDone: (assistant, session, sugg) => {
+          if (stepsRef.current.length) {
+            const done = stepsRef.current;
+            setDoneSteps((d) => ({ ...d, [assistant.id]: done }));
+          }
           setMessages((prev) => prev.map((m) => (m.id === STREAM_ID ? assistant : m)));
           setActiveMsgId(assistant.id);
           if (session) setChats((prev) => [session, ...prev.filter((c) => c.id !== chatId)]);
@@ -524,6 +549,149 @@ export default function ChatApp({
     return { total: uniq.length, found };
   };
 
+  // 근거 패널 — 원문(article) 카드 한 장. 종류 없는 옛 근거도 이걸로 그린다(예전 화면 그대로)
+  const renderArticle = (s: Source, i: number) => {
+              const linkable = titleToSlug.has(s.규정명) || !!s.slug;
+              const status = titleToStatus.get(s.규정명); // 검수완료 | 미검수 | undefined
+              return (
+                <li key={i}>
+                  <button
+                    className={`${styles.srcCard} ${linkable ? "" : styles.srcCardFlat} ${i === keyIdx && !(cardV2 && activeIsRefusal) ? styles.srcCardKey : ""}`}
+                    onClick={() => openSource(s)}
+                    disabled={!linkable}
+                  >
+                    <span className={styles.srcTag}>
+                      {highlightOn && i === keyIdx && !(cardV2 && activeIsRefusal) ? (
+                        <span className={styles.keyBadge}>⭐ 핵심 근거</span>
+                      ) : null}
+                      <b>{s.규정명}</b> {s.조}
+                      {typeBadges && s.type === "regulation" ? (
+                        <span className={styles.regChip} title="공식 규정 원문 — 원문 그대로 보존된 문서">
+                          📜 규정
+                        </span>
+                      ) : null}
+                      {typeBadges && s.type === "guide" ? (
+                        <span className={styles.guideChip} title="참고 가이드 — 규정 원문을 쉽게 정리한 우리 문서(공식 규정 아님). 정확한 값은 원문 확인">
+                          📘 가이드
+                        </span>
+                      ) : null}
+                      {typeBadges && s.type === "term" ? (
+                        <span className={styles.regChip} title="용어집 — 개념 설명">
+                          📖 용어
+                        </span>
+                      ) : null}
+                      {s.type === "uplaw" ? (
+                        <span className={styles.uplawChip}
+                          title={`상위 법령·연구회 공통 규범 — KEI 사내 규정이 아니에요(적용강도: ${s.적용강도 || "준거"}). 사내 세부 기준은 규정·담당 부서 확인`}>
+                          ⚖ 상위 법령
+                        </span>
+                      ) : null}
+                      {s.type === "system" ? (
+                        <span className={styles.erpChip} title="이 시스템에서 처리 — 클릭하면 메뉴·기능 안내">
+                          🖥 {(s.규정명 || "").split(" · ")[0].replace(/\s*시스템$/, "") || "시스템"}
+                        </span>
+                      ) : null}
+                      {/별지|별표/.test(s.조) ? (
+                        <span className={styles.formChip} title="서식/별표 — 클릭하면 양식 보기">
+                          📄 서식
+                        </span>
+                      ) : null}
+                      {status === "검수완료" ? (
+                        <span className={styles.stOk} title="사람이 검수 완료한 원문">
+                          ✓ 검수완료
+                        </span>
+                      ) : status && !cardV2 ? (
+                        <span className={styles.stWarn} title="아직 사람 검수 전입니다. 금액·기한은 원문 확인 필요">
+                          미검수
+                        </span>
+                      ) : null}
+                      {integrityOn && s.효력 === "삭제" ? (
+                        <span
+                          className={styles.stDeleted}
+                          title={`이 조문은 삭제되어 효력이 없습니다${s.삭제일 ? " · " + s.삭제일 : ""}. 유효 근거로 사용하지 마세요`}
+                        >
+                          ⚠ 삭제됨{s.삭제일 ? ` (${s.삭제일})` : ""}
+                        </span>
+                      ) : integrityOn && !cardV2 && s.최근개정 ? (
+                        <span className={styles.stRev} title="이 조문의 최근 개정 시점">
+                          개정 {s.최근개정}
+                        </span>
+                      ) : null}
+                      {integrityOn && !cardV2 && s.효력 !== "삭제" && s.신설 ? (
+                        <span className={styles.stRev} title="최근 신설된 조문">
+                          신설
+                        </span>
+                      ) : null}
+                      {integrityOn && !cardV2 && s.표깨짐 ? (
+                        <span
+                          className={styles.stDeleted}
+                          title="이 문서의 표가 변환 과정에서 손상되어 항목-값 짝이 어긋날 수 있어요. 금액·일수는 반드시 원문 표에서 확인하세요"
+                        >
+                          ⚠ 표 확인
+                        </span>
+                      ) : null}
+                      {typeBadges && !cardV2 && s.value_store ? (
+                        <span className={styles.autoChip} title="검수 완료된 표에서 결정적으로 조회한 값입니다(생성 아님)">
+                          📊 수치 스토어
+                        </span>
+                      ) : null}
+                      {typeBadges && !cardV2 && (s.graph_expand || s.graph_expand_reg || s.graph_expand_action || s.graph_expand_gian || s.scope_anchor || s.procedure_pack) ? (
+                        <span
+                          className={styles.autoChip}
+                          title={
+                            s.graph_expand
+                              ? "회수된 조문이 인용하는 별표(금액표 등)를 자동으로 함께 가져왔어요"
+                              : s.graph_expand_reg
+                                ? "회수된 조문이 준용·참조하는 다른 규정 조문을 자동으로 함께 가져왔어요"
+                                : s.graph_expand_action
+                                  ? "신청의 의무적 후속 단계(정산·결과보고) 화면을 자동으로 함께 가져왔어요"
+                                  : s.scope_anchor
+                                    ? "이 규정이 누구에게 적용되는지(목적·적용범위 조항)를 자동으로 함께 가져왔어요"
+                                    : "결재상신(기안) 공통 흐름을 자동으로 함께 가져왔어요"
+                          }
+                        >
+                          🔗 자동첨부
+                        </span>
+                      ) : null}
+                      {s.stale ? (
+                        <span className={styles.stWarn} title="예전 판이거나 숨김 처리된 자료예요 — 현행 원문 확인">
+                          구판
+                        </span>
+                      ) : null}
+                      {s.절단 ? (
+                        <span
+                          className={styles.stWarn}
+                          title="이 근거가 길어 뒷부분은 답변 생성에 반영되지 않았어요 — 정확한 값은 원문 확인"
+                        >
+                          일부 반영
+                        </span>
+                      ) : null}
+                    </span>
+                    {cardV2 ? (
+                      <span className={styles.srcMetaLine}>
+                        {[
+                          s.분류,
+                          integrityOn && s.최근개정 && s.효력 !== "삭제" ? `개정 ${s.최근개정}` : "",
+                          integrityOn && s.신설 && s.효력 !== "삭제" ? "신설" : "",
+                          s.graph_expand ? "🔗 별표 자동첨부" : "",
+                          s.graph_expand_reg ? "🔗 준용·참조 자동첨부" : "",
+                          s.graph_expand_action ? "🔗 후속단계 자동첨부" : "",
+                          s.graph_expand_gian ? "🔗 기안 자동첨부" : "",
+                          s.scope_anchor ? "🔗 적용범위 자동첨부" : "",
+                          s.value_store ? "📊 수치 스토어(검수 완료 표)" : "",
+                          integrityOn && s.표깨짐 ? "⚠ 표 확인" : "",
+                        ].filter(Boolean).join(" · ")}
+                      </span>
+                    ) : s.분류 ? (
+                      <span className={styles.srcCat}>{s.분류}</span>
+                    ) : null}
+                    <span className={styles.srcSnippet}>{highlightFigures(s.snippet, styles.fig)}</span>
+                    <ConflictLine text={s.conflict} />
+                  </button>
+                </li>
+              );
+  };
+
   const isTruncated = (m: Message) =>
     m.role === "assistant" && (m.content.includes("응답이 중간에 끊겼습니다") || m.content.includes("답변을 가져오지 못했습니다") || m.content.includes("생성 모델에 연결하지 못했습니다"));
 
@@ -632,7 +800,7 @@ export default function ChatApp({
         <div className={styles.thread} ref={threadRef}>
           {empty ? (
             <div className={styles.welcome}>
-              <div className={styles.wIcon}><HorongMark size={56} /></div>
+              <HorongTile className={styles.wTile} />
               <h2 className={styles.wTitle}>무엇이 궁금하세요?</h2>
               <p className={styles.wLead}>
                 사내 규정을 근거로 답해 드려요. 답변마다 <b>출처 조문</b>이 함께 저장됩니다.
@@ -640,7 +808,7 @@ export default function ChatApp({
               {situOn && situations.length > 0 ? (
                 /* 상황 시작 칩(docs/38 §A) — 정적 예시 4개를 '대체'(칩 그룹 난립 방지). 트렌딩과만 공존 */
                 <div className={styles.situWrap}>
-                  <span className={styles.trendingLabel}>🧭 상황으로 시작해 보세요</span>
+                  <span className={styles.trendingLabel}>상황으로 시작해 보세요</span>
                   <div className={styles.situGrid} data-fadeup>
                     {(situMore ? situations : situations.slice(0, SITU_PRIMARY)).map((s) => (
                       <button key={s.id}
@@ -688,7 +856,7 @@ export default function ChatApp({
               )}
               {trendingOn && trending.length > 0 ? (
                 <div className={styles.trending}>
-                  <span className={styles.trendingLabel}>📈 요즘 많이 찾는 키워드</span>
+                  <span className={styles.trendingLabel}>요즘 많이 찾는 키워드</span>
                   <div className={styles.examples}>
                     {trending.map((t) => (
                       /* 클릭 = 입력 프리필(자동 전송 없음 — select_ask와 동일 원칙). 키워드 텍스트는 안 보냄(이름만) */
@@ -721,6 +889,13 @@ export default function ChatApp({
                       onClick={() => m.sources.length && setActiveMsgId(m.id)}
                       title={m.sources.length ? "이 답변의 근거 조문" : ""}
                     >
+                      {/* 답변 준비 과정 — 답변 중엔 지금 단계 한 줄, 끝나면 요약 한 줄(기본 접힘). 누르면 단계 목록 */}
+                      {(() => {
+                        const trail = m.id === STREAM_ID ? steps : doneSteps[m.id];
+                        return trail && trail.length ? (
+                          <StepTrail steps={trail} live={m.id === STREAM_ID && sending} />
+                        ) : null;
+                      })()}
                       {m.content ? (
                         /* 답변 해부 레이아웃(docs/38 §B) — 래퍼 클래스만 추가, 텍스트는 그대로
                            Markdown에 전달(문구 불변). 콜아웃·스테퍼는 CSS 데코레이션. */
@@ -734,23 +909,8 @@ export default function ChatApp({
                             onNavigate={(slug, anchor) => { setOpenSlug(slug); setOpenAnchor(anchor); }} />
                         )
                       ) : (
-                        /* docs/74 §7: 에이전트 진행 단계 — 지난 단계는 ✓, 지금 단계는 구슬/점멸 */
-                        m.id === STREAM_ID && steps.length ? (
-                          <ol className={styles.agentSteps} aria-live="polite" aria-label="답변 준비 과정">
-                            {steps.map((st, i) => {
-                              const now = i === steps.length - 1;
-                              return (
-                                <li key={i} className={now ? styles.stepNow : styles.stepDone}>
-                                  <span className={styles.stepMark} aria-hidden>
-                                    {now ? (orbOn ? <ThinkingOrb size={20} state="working" aria-label="" /> :
-                                      <span className={styles.stepPulse} />) : "✓"}
-                                  </span>
-                                  {st.label}
-                                </li>
-                              );
-                            })}
-                          </ol>
-                        ) :
+                        /* 단계가 오면 위의 StepTrail이 대신 보여 준다(docs/74 §7) — 단계 없는 옛 방식만 대기 표시 */
+                        m.id === STREAM_ID && steps.length ? null :
                         /* docs/34 ③: 2단계 대기 표시 — 지금 무슨 일이 일어나는지 보여준다 */
                         <span className={styles.typing}>
                           {orbOn ? (
@@ -801,7 +961,7 @@ export default function ChatApp({
                       </div>
                     ) : null; })()}
                     {/* v1 ⑫(S6-#37): 답변에 실제 인용된 조문 → 드로어 점프 칩 */}
-                    {m.id > 0 && citedOf(m).length > 0 ? (
+                    {m.id > 0 && (citedOf(m).length > 0 || (actionsOn && citedExtras(m.content, m.sources || []).length > 0)) ? (
                       <div className={styles.citedRow}>
                         {citedOf(m).map((c, ci) => (
                           <button key={ci} type="button" className={styles.citedChip}
@@ -810,6 +970,19 @@ export default function ChatApp({
                             🔗 {c.label}
                           </button>
                         ))}
+                        {actionsOn ? citedExtras(m.content, m.sources || []).map((c) => (
+                          <button key={`x${c.i}`} type="button" className={`${styles.citedChip} ${sx.citedExtra}`}
+                            title="답변이 인용한 정리 카드·관행 — 클릭하면 근거 패널에서 펼쳐 봐요"
+                            onClick={() => {
+                              setActiveMsgId(m.id);
+                              setEvidenceOpen(true);
+                              setSrcOverlay(true);
+                              setOpenExtras((prev) => new Set(prev).add(`${m.id}:${c.i}`));
+                              setTimeout(() => document.getElementById(`src-${m.id}-${c.i}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 80);
+                            }}>
+                            {c.label}
+                          </button>
+                        )) : null}
                       </div>
                     ) : null}
                     {/* v1 B4: 절단/실패 답변엔 다시 시도 버튼(직전 질문 재전송) */}
@@ -952,7 +1125,7 @@ export default function ChatApp({
       >
         <div className={styles.srcHandle} aria-hidden="true" />
         <div className={styles.srcHead}>
-          <span className={styles.srcTitle}>{cardV2 && activeIsRefusal ? "참고 검색 결과" : "근거 조문"}</span>
+          <span className={styles.srcTitle}>{cardV2 && activeIsRefusal ? "참고 검색 결과" : !hasExtraKinds(activeSources) ? "근거 조문" : activeKinds.article ? "근거 조문·자료" : "근거 자료"}</span>
           {activeSources.length > 0 ? <span className={styles.srcCount}>{activeSources.length}</span> : null}
           <button className={styles.srcClose} onClick={() => { setSrcOverlay(false); setEvidenceOpen(false); }} aria-label="근거 닫기">✕</button>
         </div>
@@ -960,9 +1133,16 @@ export default function ChatApp({
           <div className={styles.srcAggregate}>
             {activeIsRefusal
               ? "규정에서 확인되지 않아 답을 드리지 않았어요. 아래는 검색된 참고 자료일 뿐 답의 근거가 아닙니다."
-              : reviewedCnt > 0
-                ? `사람 검수 완료 ${reviewedCnt}/${activeSources.length}건 · 나머지는 자동 변환 원문`
-                : "자동 변환 원문(사람 검수 전) 기준 — 금액·기한은 원문에서 확인하세요"}
+              : hasExtraKinds(activeSources)
+                ? [
+                    activeKinds.article ? `원문 ${activeKinds.article}건${reviewedCnt > 0 ? `(검수 완료 ${reviewedCnt})` : ""}` : "",
+                    activeKinds.card ? `정리 카드 ${activeKinds.card}건은 담당자 확인 전` : "",
+                    activeKinds.page ? `일 처리 안내 ${activeKinds.page}건` : "",
+                    activeKinds.practice ? `과거 관행 ${activeKinds.practice}건은 규정 아님` : "",
+                  ].filter(Boolean).join(" · ") + " — 금액·기한은 원문에서 확인하세요"
+                : reviewedCnt > 0
+                  ? `사람 검수 완료 ${reviewedCnt}/${activeSources.length}건 · 나머지는 자동 변환 원문`
+                  : "자동 변환 원문(사람 검수 전) 기준 — 금액·기한은 원문에서 확인하세요"}
           </div>
         ) : null}
         {cardV2 && activeIsRefusal && activeSources.length > 0 ? (
@@ -982,143 +1162,31 @@ export default function ChatApp({
             질문하면 답변의 근거가 된 규정 조문이 여기에 표시돼요. 지난 답변을 클릭하면 그때의 근거를 다시 볼 수 있습니다.
           </div>
         ) : (
-          <ul className={styles.srcList}>
-            {activeSources.map((s, i) => {
-              const linkable = titleToSlug.has(s.규정명) || !!s.slug;
-              const status = titleToStatus.get(s.규정명); // 검수완료 | 미검수 | undefined
-              return (
-                <li key={i}>
-                  <button
-                    className={`${styles.srcCard} ${linkable ? "" : styles.srcCardFlat}`}
-                    onClick={() => openSource(s)}
-                    disabled={!linkable}
-                  >
-                    <span className={styles.srcTag}>
-                      {highlightOn && i === 0 && !(cardV2 && activeIsRefusal) ? (
-                        <span className={styles.keyBadge}>⭐ 핵심 근거</span>
-                      ) : null}
-                      <b>{s.규정명}</b> {s.조}
-                      {typeBadges && s.type === "regulation" ? (
-                        <span className={styles.regChip} title="공식 규정 원문 — 원문 그대로 보존된 문서">
-                          📜 규정
-                        </span>
-                      ) : null}
-                      {typeBadges && s.type === "guide" ? (
-                        <span className={styles.guideChip} title="참고 가이드 — 규정 원문을 쉽게 정리한 우리 문서(공식 규정 아님). 정확한 값은 원문 확인">
-                          📘 가이드
-                        </span>
-                      ) : null}
-                      {typeBadges && s.type === "term" ? (
-                        <span className={styles.regChip} title="용어집 — 개념 설명">
-                          📖 용어
-                        </span>
-                      ) : null}
-                      {s.type === "uplaw" ? (
-                        <span className={styles.uplawChip}
-                          title={`상위 법령·연구회 공통 규범 — KEI 사내 규정이 아니에요(적용강도: ${s.적용강도 || "준거"}). 사내 세부 기준은 규정·담당 부서 확인`}>
-                          ⚖ 상위 법령
-                        </span>
-                      ) : null}
-                      {s.type === "system" ? (
-                        <span className={styles.erpChip} title="이 시스템에서 처리 — 클릭하면 메뉴·기능 안내">
-                          🖥 {(s.규정명 || "").split(" · ")[0].replace(/\s*시스템$/, "") || "시스템"}
-                        </span>
-                      ) : null}
-                      {/별지|별표/.test(s.조) ? (
-                        <span className={styles.formChip} title="서식/별표 — 클릭하면 양식 보기">
-                          📄 서식
-                        </span>
-                      ) : null}
-                      {status === "검수완료" ? (
-                        <span className={styles.stOk} title="사람이 검수 완료한 원문">
-                          ✓ 검수완료
-                        </span>
-                      ) : status && !cardV2 ? (
-                        <span className={styles.stWarn} title="아직 사람 검수 전입니다. 금액·기한은 원문 확인 필요">
-                          미검수
-                        </span>
-                      ) : null}
-                      {integrityOn && s.효력 === "삭제" ? (
-                        <span
-                          className={styles.stDeleted}
-                          title={`이 조문은 삭제되어 효력이 없습니다${s.삭제일 ? " · " + s.삭제일 : ""}. 유효 근거로 사용하지 마세요`}
-                        >
-                          ⚠ 삭제됨{s.삭제일 ? ` (${s.삭제일})` : ""}
-                        </span>
-                      ) : integrityOn && !cardV2 && s.최근개정 ? (
-                        <span className={styles.stRev} title="이 조문의 최근 개정 시점">
-                          개정 {s.최근개정}
-                        </span>
-                      ) : null}
-                      {integrityOn && !cardV2 && s.효력 !== "삭제" && s.신설 ? (
-                        <span className={styles.stRev} title="최근 신설된 조문">
-                          신설
-                        </span>
-                      ) : null}
-                      {integrityOn && !cardV2 && s.표깨짐 ? (
-                        <span
-                          className={styles.stDeleted}
-                          title="이 문서의 표가 변환 과정에서 손상되어 항목-값 짝이 어긋날 수 있어요. 금액·일수는 반드시 원문 표에서 확인하세요"
-                        >
-                          ⚠ 표 확인
-                        </span>
-                      ) : null}
-                      {typeBadges && !cardV2 && s.value_store ? (
-                        <span className={styles.autoChip} title="검수 완료된 표에서 결정적으로 조회한 값입니다(생성 아님)">
-                          📊 수치 스토어
-                        </span>
-                      ) : null}
-                      {typeBadges && !cardV2 && (s.graph_expand || s.graph_expand_reg || s.graph_expand_action || s.graph_expand_gian || s.scope_anchor || s.procedure_pack) ? (
-                        <span
-                          className={styles.autoChip}
-                          title={
-                            s.graph_expand
-                              ? "회수된 조문이 인용하는 별표(금액표 등)를 자동으로 함께 가져왔어요"
-                              : s.graph_expand_reg
-                                ? "회수된 조문이 준용·참조하는 다른 규정 조문을 자동으로 함께 가져왔어요"
-                                : s.graph_expand_action
-                                  ? "신청의 의무적 후속 단계(정산·결과보고) 화면을 자동으로 함께 가져왔어요"
-                                  : s.scope_anchor
-                                    ? "이 규정이 누구에게 적용되는지(목적·적용범위 조항)를 자동으로 함께 가져왔어요"
-                                    : "결재상신(기안) 공통 흐름을 자동으로 함께 가져왔어요"
-                          }
-                        >
-                          🔗 자동첨부
-                        </span>
-                      ) : null}
-                      {s.절단 ? (
-                        <span
-                          className={styles.stWarn}
-                          title="이 근거가 길어 뒷부분은 답변 생성에 반영되지 않았어요 — 정확한 값은 원문 확인"
-                        >
-                          일부 반영
-                        </span>
-                      ) : null}
-                    </span>
-                    {cardV2 ? (
-                      <span className={styles.srcMetaLine}>
-                        {[
-                          s.분류,
-                          integrityOn && s.최근개정 && s.효력 !== "삭제" ? `개정 ${s.최근개정}` : "",
-                          integrityOn && s.신설 && s.효력 !== "삭제" ? "신설" : "",
-                          s.graph_expand ? "🔗 별표 자동첨부" : "",
-                          s.graph_expand_reg ? "🔗 준용·참조 자동첨부" : "",
-                          s.graph_expand_action ? "🔗 후속단계 자동첨부" : "",
-                          s.graph_expand_gian ? "🔗 기안 자동첨부" : "",
-                          s.scope_anchor ? "🔗 적용범위 자동첨부" : "",
-                          s.value_store ? "📊 수치 스토어(검수 완료 표)" : "",
-                          integrityOn && s.표깨짐 ? "⚠ 표 확인" : "",
-                        ].filter(Boolean).join(" · ")}
-                      </span>
-                    ) : s.분류 ? (
-                      <span className={styles.srcCat}>{s.분류}</span>
-                    ) : null}
-                    <span className={styles.srcSnippet}>{highlightFigures(s.snippet, styles.fig)}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          grouped ? (
+            <div className={sx.groups}>
+              <CheckList checks={activeChecks} />
+              {groupSources(activeSources).map((g) => (
+                <section key={g.kind} className={sx.group} aria-label={g.label}>
+                  <GroupHead g={g} count={g.items.length} />
+                  <ul className={`${styles.srcList} ${sx.list}`}>
+                    {g.items.map(({ s, i }) =>
+                      g.kind === "article" ? renderArticle(s, i) : (
+                        <li key={i}>
+                          <ExtraSourceCard s={s} id={`src-${activeMsgId ?? "last"}-${i}`}
+                            open={openExtras.has(`${activeMsgId ?? "last"}:${i}`)}
+                            onToggle={() => toggleExtra(`${activeMsgId ?? "last"}:${i}`)}
+                            renderSnippet={(t) => highlightFigures(t, styles.fig)} />
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <ul className={styles.srcList}>
+              {activeSources.map((s, i) => renderArticle(s, i))}
+            </ul>
+          )
         )}
         <Link href="/graph/" className={styles.graphCta}>
           🕸️ 문서 관계 그래프 보기

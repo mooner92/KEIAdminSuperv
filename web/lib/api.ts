@@ -52,6 +52,17 @@ export type Source = {
   uplaw?: boolean; // docs/61 U4: 상위 법령 레이어(kei_uplaw) 보조 근거 — ⚖ 배지(사내 규정 아님)
   procedure_pack?: boolean; // 절차 팩 자동첨부(시스템·기안·편철 보정) — 🔗 배지
   적용강도?: string; // 상위 법령 적용강도(직접|준거|참고) — 칩 툴팁
+  // ── 통합 지식베이스(adminkb) 근거(2026-12-14) — 없으면 예전 원문 조문(article)과 같다 ──
+  // card: 규정명=카드 제목 · 조="c773" · 분류="정리 카드" / page: 분류="대표 페이지"|"플레이북" / practice: 분류="기록물 관행"
+  kind?: "article" | "card" | "page" | "practice"; // 원문 · 정리 카드(담당자 확인 전) · 일 처리 안내 · 과거 처리 관행(규정 아님)
+  akb_id?: string; // 지식베이스 항목 id(예: c773, p4, d:<hash>#10)
+  trust?: "원문" | "후보" | "관행";
+  checks?: string[]; // 사용자가 ERP·전자결재에서 건별로 직접 확인할 것 — 패널 맨 위에 중복 없이 한 번
+  conflict?: string; // 근거끼리 어긋나는 곳 한 줄
+  stale?: boolean; // 구판·숨김 자료
+  practice_doc?: string; // practice — 관행을 뽑은 안내 공문 제목(분류 '안내 공문'일 때)
+  practice_date?: string; // practice — 그 공문 날짜(표시용 문자열)
+  practice_form?: string; // practice — 관행이 나온 결재 서식 이름(어느 일의 관행인지)
 };
 export type JourneyChip = { id: string; title: string; emoji: string }; // 여정 칩(빈 화면 상황 시작) — pages/index에 있던 것을 이동(components→pages 역참조 순환 해소, madge R1)
 export type Suggestion = { type: "ask" | "journey"; label: string; q?: string; journey?: string };
@@ -141,7 +152,8 @@ async function j<T>(path: string, init?: RequestInit, timeoutMs = 12000): Promis
 }
 
 // 에이전트 진행 단계(docs/74 §7) — 서버가 만든 한 줄 라벨을 그대로 보여 준다(agent_chat 플래그 경로에서만 옴).
-export type ProgressStep = { stage: string; label: string };
+// kb = 1차 검색에서 함께 찾은 통합 지식(정리 카드·안내·관행) 수 — seed 단계에만, 없을 수 있다
+export type ProgressStep = { stage: string; label: string; kb?: number };
 
 export type StreamHandlers = {
   onProgress?: (step: ProgressStep) => void;
@@ -195,7 +207,7 @@ async function sendMessageStream(id: number, content: string, h: StreamHandlers,
       } catch {
         continue;
       }
-      if (obj.type === "progress") h.onProgress?.({ stage: obj.stage || "", label: obj.label || "" });
+      if (obj.type === "progress") h.onProgress?.({ stage: obj.stage || "", label: obj.label || "", ...(typeof obj.kb === "number" ? { kb: obj.kb } : {}) });
       else if (obj.type === "meta") h.onMeta?.(obj.sources || [], obj.user);
       else if (obj.type === "delta") h.onDelta?.(obj.t || "");
       else if (obj.type === "done") h.onDone?.(obj.assistant, obj.session ?? null, obj.suggestions || []);

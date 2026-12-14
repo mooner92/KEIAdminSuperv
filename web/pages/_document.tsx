@@ -17,6 +17,7 @@ export default function Document() {
       <Head>
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="stylesheet" href="/fonts/pretendard-gov.css" />
+        <link rel="stylesheet" href="/fonts/paperlogy.css" />
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </Head>
       <body>
