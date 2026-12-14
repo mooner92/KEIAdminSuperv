@@ -2,38 +2,36 @@
 
 ```
         볼트 (마크다운 = 단일 진실원천 · git 아님 → Syncthing 동기화, 내부 전용)
-        ├──────────────► [뇌]  Quartz 정적 사이트  : 노드/링크 그래프 + 전문검색
-        └──────────────► [LLM] Open WebUI + vLLM   : 질문에 출처 달아 답변
-   둘 다 data05lx(우분투)에서 서빙 · 둘 다 Cloudflare Zero Trust 뒤 (사내 전용)
+        └──► web/ Next.js 14 한 앱 : [뇌] 문서 찾기(문서·서식·그래프) + [LLM] 출처 달린 채팅
+             web/server.js(로그인 게이트) → RAG API(tools/04_rag_api.py) → 격리 Ollama(Qwen3.5-9B)
+             운영 검색 = data05 지식 서버(adminkb) REST, 장애 시 로컬 Chroma로 강등
+   data05lx(우분투)에서 PM2로 서빙 · 사내 전용 (인터넷 공개 금지)
 ```
 
-> 참고: [뇌] 화면은 **Quartz에서 Next.js 14(`web/`, KRDS 참고 자체 토큰 — TDS·유료 폰트는 라이선스 문제로 제거, Pretendard GOV self-host, docs/37)로 교체**되었고,
-> [LLM]은 **vLLM 대신 격리 Ollama v0.31.1(`127.0.0.1:11436`, PM2 `kei-ollama-v031`)의 Qwen3.5-9B(Q4_K_M GGUF)** 로 서빙한다. 아래 Quartz/vLLM/Open WebUI 절은 초기 설계 기록이며,
+> 참고: 초기 설계는 [뇌] Quartz + [LLM] Open WebUI·vLLM이었다. 2026-12-14 현재는 **Next.js 14 한 앱(`web/`, v4 회색 디자인 — docs/76 §11·§12, [docs/design-system.md](../docs/design-system.md))** 과
+> **격리 Ollama v0.31.1(`127.0.0.1:11436`, PM2 `kei-ollama-v031`)의 Qwen3.5-9B(Q4_K_M GGUF)** 이고, 운영 검색은 v1.16.0부터 data05 지식 서버(docs/75 §16)다. 아래 Quartz/vLLM/Open WebUI 절은 초기 설계 기록이며,
 > 실제 현행 실행은 PM2 + `web/server.js`(정적 export 서빙 + `/api/*` 리버스 프록시 + **로그인 게이트 내장: JWT 쿠키 검증·CSP·XFF 위조 차단 — 레이트리밋·`[SECURITY]` 로그는 백엔드 `app_api.py`와 한 세트(docs/44) + `/forms-pdf/*` 별지 PDF 직결 서빙(docs/50)** — ⛔ nginx 단독 서빙으로 대체 금지)다.
 
-## 운영: 프로덕션 v1.0.0 + 개발(feat/krds) — 두 포트 동시 운영
+## 서버 역할 — PM2 (2026-10-08 교체 · 2026-12-14 갱신)
 
-같은 서버에서 두 버전을 PM2로 나란히 띄운다. **완전 격리**(볼트 사본·chroma·app.db·세션키까지 분리)라 서로 영향이 없다.
+| 포트 | PM2 | 무엇 | 설정 |
+|---|---|---|---|
+| `3101` | `kei-guide` | **운영 웹**(새 회색 디자인) → API 9001 | [`ecosystem.prod.config.js`](ecosystem.prod.config.js) — 작업트리 `/home/mhchoi/kei-dev-0703` = 브랜치 main |
+| `9001` | `kei-rag-api` | **운영 API**(검색 `RAG_SEARCH_PROVIDER=kurev2`) | 〃 |
+| `3100` | `kei-guide-classic` | **예전(초록) 화면 운영본** — v1.15.0 직전 빌드 복사본, 다시 빌드하지 않음 → API 9001(실데이터) | [`ecosystem.classic.config.js`](ecosystem.classic.config.js) |
+| `9000` | `kei-rag-api-test` | **테스트 API** — 작업트리 `/KEIAdminSuperv` = 브랜치 dev | [`ecosystem.test.config.js`](ecosystem.test.config.js) |
+| `3102` | `kei-guide-test` | 테스트 웹 → 9000 — **평소 꺼 둠** | 〃 |
+| `11438` | `kei-ollama-agent` | 에이전트 답변 전용 Ollama(docs/74) | [`ecosystem.agent-ollama.config.js`](ecosystem.agent-ollama.config.js) |
+| `3199`/`9003` | `kei-preview-web`/`kei-preview-api` | 미리보기(임시, `pm2 save` 안 함) — `web/verify-*.mjs` 기본 대상 | 레포 밖 |
 
-| 버전 | 프론트 | RAG API | 소스 | PM2 프로세스 |
-|---|---|---|---|---|
-| **프로덕션** `v1.0.0`(feat/0620 동결) | `3100` | `9000` | `/KEIAdminSuperv` (`web/`·`tools/`) | `kei-guide` · `kei-rag-api` |
-| **개발** worktree `feat/krds` | `3101` | `9001` | `/home/mhchoi/kei-dev-0703` | `kei-guide-dev` · `kei-rag-api-dev` |
-
-둘 다 같은 **격리 Ollama v0.31.1(`127.0.0.1:11436`, PM2 `kei-ollama-v031`, Qwen3.5-9B)** 를 공유한다 — 모델 가중치는 1벌만 GPU 상주(임베딩 KURE-v1만 프로세스별 1벌). ⚠ 공유 Ollama `11434`(v0.24.0, 동료 운용)는 qwen3_5 아키텍처 미지원 — 미사용·변경 금지.
-
-```bash
-# 프로덕션
-pm2 start tools/ecosystem.config.js      # kei-rag-api  (9000)
-pm2 start web/ecosystem.config.js        # kei-guide    (3100)
-# 개발 (worktree feat/krds)
-pm2 start /home/mhchoi/kei-dev-0703/deploy/ecosystem.dev-0703.config.js   # kei-*-dev (3101/9001)
-pm2 save                                 # 프로세스 목록 영속화
-```
+- 운영·테스트 API는 같은 **격리 Ollama v0.31.1(`127.0.0.1:11436`, PM2 `kei-ollama-v031`, Qwen3.5-9B)** 를 공유한다. ⚠ 공유 Ollama `11434`(v0.24.0, 동료 운용)는 qwen3_5 아키텍처 미지원 — 미사용·변경 금지.
+- ⛔ 3101·3100은 둘 다 실데이터 — `web/verify-*.mjs`를 돌리지 않는다.
+- 옛 설정: `tools/ecosystem.config.js`·`ecosystem.dev-0703.config.js`는 기동을 막는 스텁이고, `web/ecosystem.config.js`는 옛 `kei-guide`(3100) 정의라 쓰지 않는다(예전 화면 운영본과 포트 충돌).
+- 기동·재시작 커맨드는 각 설정 파일 머리말과 루트 `CLAUDE.md` "작업 방식"이 정본, 승격(dev→main) 절차는 docs/60 §4, 역할 교체 경위(2026-10-08 이전엔 3100=운영·3101=개발)는 docs/60 §6·§7.
 
 ### 레거시 v1.0.0 동결(재현 절차)
 
-> ⚠ **기록용.** 레거시 슬롯(`kei-guide-legacy`/`kei-rag-api-legacy`, 3101/9001)은 회수됐고 그 포트는 현재 **개발(feat/krds)** 슬롯이 쓴다(위 표). v1.0.0은 `/KEIAdminSuperv` 메인 트리(3100/9000)가 그대로 운영 중이므로, 아래 동결 절차는 별도 스냅샷이 다시 필요할 때만 참고.
+> ⚠ **기록용.** 레거시 슬롯(`kei-guide-legacy`/`kei-rag-api-legacy`, 3101/9001)은 회수됐고 그 포트는 2026-10-08부터 **운영**(`kei-guide`/`kei-rag-api`)이 쓴다(위 표) — `ecosystem.legacy-v1.config.js`를 그대로 띄우면 운영과 포트가 겹친다. 아래 동결 절차는 별도 스냅샷이 다시 필요할 때만, 포트를 바꿔서 참고.
 
 `v1.0.0` 태그(= `main` 36dc3fc) 시점을 통째로 `/.legacy-v1/`에 굽는다. 동결 사본은 런타임 산출물
 (out/docdata 규정 원문 · chroma · app.db · 세션키 포함)이라 **`.gitignore` 처리**되고, 설정 파일

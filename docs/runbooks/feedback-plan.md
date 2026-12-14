@@ -3,6 +3,8 @@
 **감지**: `feedback_analyze` — 사용자 제보를 읽고 **계획을 만들었을 때만**(계획 없음은 `run_log`에만 남는다).
 **⛔ 쓰기 경로 없음** — 이 분석기는 볼트·검수상태를 바꾸지 않는다. 계획은 제안이다.
 
+> 2026-12-14 현재: 분석기 PM2 `kei-feedback-analyzer`는 상시 구동이 아니다 — 필요할 때만 `pm2 start deploy/ecosystem.prod.config.js --only kei-feedback-analyzer`로 켠다(설정 파일 주석).
+
 ## 1. 계획을 읽는다
 `/admin` 의견함 → 해당 제보 → 게이트 보고서. 또는 `tools/index/feedback_plans/plan_*.md`.
 

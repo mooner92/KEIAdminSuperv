@@ -7,15 +7,21 @@
 
 ## 10.1 운영 대상 한눈에
 
-운영은 결국 한 앱 안의 두 화면([뇌] 그래프/둘러보기/문서 + [LLM] RAG 채팅)을 살아 있게 유지하는 일이다. 두 화면은 한 개의 Next.js 14 앱(`web/`, KRDS 참고 자체 토큰 — TDS는 라이선스 이슈로 제거, docs/37)에 통합돼 있다.
+운영은 결국 한 앱 안의 두 화면([뇌] 그래프/둘러보기/문서 + [LLM] RAG 채팅)을 살아 있게 유지하는 일이다. 두 화면은 한 개의 Next.js 14 앱(`web/`, 2026-12-14부터 v4 회색 디자인 — docs/76 §11·§12)에 통합돼 있다.
+
+> [!note] 2026-12-14 현재 — 운영 트리와 테스트 트리
+> **운영** = 작업트리 `/home/mhchoi/kei-dev-0703`(브랜치 main, 웹 3101 → API 9001), **테스트** = `/KEIAdminSuperv`(dev, API 9000). 예전 화면 운영본 3100은 같은 운영 API를 쓴다. 이 문서의 `tools/…`·`web/…` 상대경로를 운영에 적용할 때는 운영 트리 기준이다. 서버 역할 정본은 [docs/60](60-브랜치-커밋-버전-규칙.md) §6·§7, 운영 반영(승격) 절차는 §4.
+> 운영 검색 후보는 v1.16.0부터 data05 지식 서버(adminkb)가 내고, 로컬 Chroma는 장애 시 강등 경로·테스트 검색이다([docs/75](75-data05-KURE-v2-검색제공자.md) §16).
 
 | 구성요소 | 역할 | 진실원천인가 | 재생성 방법 |
 | --- | --- | --- | --- |
 | `KEI-행정가이드/` (볼트) | 마크다운 코퍼스 | ✅ **그렇다(최상위)** | ⛔**git에 없다**(공개 레포라 gitignore) — `~/kei-backups/*/vault-*.tar.gz` 에서만 복원(§10.5) |
 | `tools/app.db` (SQLite) | 계정·채팅이력·피드백·플래그 | ✅ **그렇다(운영 상태)** | 재생성 불가 — 별도 백업(§10.5) |
-| Chroma 인덱스 (`tools/chroma/`) | 벡터 검색 DB, 컬렉션 `kei_regs` | ❌ 파생물 | `02_chunk_and_embed.py` 재실행 |
+| Chroma 인덱스 (`tools/chroma/`) | 벡터 검색 DB, 컬렉션 `kei_regs` — 운영에선 강등 경로(2026-12-14~) | ❌ 파생물 | `02_chunk_and_embed.py` 재실행 |
+| data05 지식 서버 (adminkb) | 운영 검색 후보(REST, `RAG_SEARCH_PROVIDER=kurev2`) | ❌ 외부(사내) 서비스 — 호롱이 관리하지 않음 | 장애면 자동 legacy 강등, `/health`에 표시(docs/75) |
 | 정적 사이트 `web/out/` | [뇌]+[LLM] 통합 앱(빌드 산출물) | ❌ 파생물 | `npm run build`(nvm Node 22) |
 | 격리 Ollama v0.31.1 (`kei-ollama-v031`) | [LLM] LLM 서빙(OpenAI 호환, `:11436`) | ❌ 서빙 프로세스 | `pm2 restart kei-ollama-v031` |
+| 에이전트 Ollama (`kei-ollama-agent`) | 에이전트 답변 LLM(`:11438`, docs/74) | ❌ 서빙 프로세스 | `pm2 restart kei-ollama-agent` |
 | `04_rag_api.py` (`kei-rag-api`) | 통제형 RAG API + `/app/*` 마운트 | ❌ 코드 | PM2 재기동 |
 | `web/server.js` (`kei-guide`) | 정적 서빙 + **서버 로그인 게이트**(JWT 검증, docs/44) + `/api/rag/*` 프록시 + `/forms-pdf/*` 직결 서빙 | ❌ 코드 | PM2 재기동 |
 | 별지 산출물 (`web/public/forms-pdf/`·`tools/byeolji_png/`·`tools/index/byeolji_manifest.json`) | 서식 다운로드·복원 검수 원판 | ❌ 파생물 | `01p_byeolji_pdf.py` 재실행(재색인 훅이 증분 실행) |
@@ -29,14 +35,14 @@
 > [!note]
 > 서빙 실측 스택은 **격리 Ollama v0.31.1**(PM2 `kei-ollama-v031`, OpenAI 호환 `127.0.0.1:11436/v1`, ctx 8K, 모델 `Qwen3.5-9B Q4_K_M` GGUF·unsloth)다. vLLM이 아니다. 공유 Ollama(`:11434`, v0.24.0, 동료 운용)는 qwen3_5 아키텍처를 지원하지 않아 미사용이니 건드리지 않는다. Open WebUI는 같은 RAG API를 쓰는 선택적 폴백이며 기본 채택 화면이 아니다(채팅은 `web/` 앱에 통합).
 
-### PM2 프로세스 두 개
+### PM2 프로세스
 
-운영은 PM2 프로세스 둘로 돈다(정의: [../tools/ecosystem.config.js](../tools/ecosystem.config.js) · [../web/ecosystem.config.js](../web/ecosystem.config.js)).
+운영 앱은 PM2 프로세스 둘로 돈다(정의: [../deploy/ecosystem.prod.config.js](../deploy/ecosystem.prod.config.js) — 2026-10-08부터. 옛 `tools/ecosystem.config.js`는 스텁, `web/ecosystem.config.js`는 쓰지 않음). 예전 화면 운영본·테스트·미리보기 프로세스는 [06 배포](06-deployment.md) §2 포트 맵.
 
 | 프로세스 | 역할 | 포트 |
 | --- | --- | --- |
-| `kei-rag-api` | `04_rag_api.py`(uvicorn). OpenAI호환 `/v1/*` + 앱 `/app/*` + `init_db` | 127.0.0.1:9000 |
-| `kei-guide` | `web/server.js`(의존성0 정적서버 + `/api/rag/*`→9000 프록시) | 0.0.0.0:3100 |
+| `kei-rag-api` | `04_rag_api.py`(uvicorn). OpenAI호환 `/v1/*` + 앱 `/app/*` + `init_db` | 127.0.0.1:9001 |
+| `kei-guide` | `web/server.js`(의존성0 정적서버 + `/api/rag/*`→9001 프록시) | 0.0.0.0:3101 |
 
 ```bash
 pm2 status                      # 두 프로세스 Up 확인
@@ -53,6 +59,11 @@ pm2 reload kei-guide            # 프론트 무중단 재시작(빌드 산출물
 ## 10.2 규정 개정 반영 런북
 
 규정이 한 건 개정되면, 볼트→인덱스→두 화면까지 일관되게 흐르도록 아래 순서로 밟는다. 중간에 멈추면 [뇌]와 [LLM]이 서로 다른 사실을 말하게 되므로 **끝까지 한 번에** 진행한다.
+
+> [!warning] 2026-12-14 현재 적용 시 주의
+> - 아래 예시 경로 `/KEIAdminSuperv`는 **테스트(dev) 트리**다. 운영 볼트·chroma·`web/out`은 운영 트리 `/home/mhchoi/kei-dev-0703`에 있고, `pm2 reload kei-guide`·`pm2 restart kei-rag-api`는 운영 프로세스를 건드린다 — 운영 반영은 운영자 지시 뒤 [docs/60](60-브랜치-커밋-버전-규칙.md) §4 절차로.
+> - 4) 재임베딩은 로컬 Chroma(강등 경로·테스트 검색)에 반영된다. 운영 검색 후보는 data05 지식 서버 색인에서 오므로 로컬 재임베딩만으로는 바뀌지 않는다([docs/75](75-data05-KURE-v2-검색제공자.md) §16).
+> - 예전 화면 운영본(3100)은 복사본이라 5) 재빌드가 반영되지 않는다(docs/60 §7).
 
 ```mermaid
 flowchart TD
@@ -135,11 +146,13 @@ pm2 reload kei-guide
 
 #### 6) 개정이력 기록 & 커밋
 
-`90_관리/`의 개정이력에 한 줄 남긴다 — 무엇이(규정번호·규정명), 언제(개정일), 누가 반영했고, 어떤 가이드가 영향받았는지. 그 뒤 작은 단위로 커밋·푸시한다.
+`90_관리/`의 개정이력에 한 줄 남긴다 — 무엇이(규정번호·규정명), 언제(개정일), 누가 반영했고, 어떤 가이드가 영향받았는지. 그 뒤 **코드·설정 변경이 있었다면** 작은 단위로 커밋·푸시한다.
 
 ```bash
-git add KEI-행정가이드/
-git commit -m "규정 개정 반영: <규정명> (<개정일>)"
+# ⛔ 볼트(KEI-행정가이드/)는 공개 레포에 넣지 않는다 — .gitignore + pre-commit 훅이 차단(SECURITY.md).
+#    볼트 변경은 Syncthing·일일 백업(§10.5)으로 남는다. 아래는 코드 변경이 있을 때만:
+git add <바뀐 코드 파일>
+git commit -m "fix: … (docs/NN §M)"
 git push origin <branch>
 ```
 
@@ -162,7 +175,7 @@ git push origin <branch>
 - [ ] 4. 재임베딩 — 단건 reembed_note.py(자동 백업) 또는 02 클린 리빌드 → pm2 restart kei-rag-api
 - [ ] 5. 프론트 재빌드(nvm Node 22, VAULT_DIR 지정) → out/ + docdata 확인 → pm2 reload kei-guide
 - [ ] 6. 90_관리 개정이력 기록
-- [ ] 7. git commit & push (작은 단위)
+- [ ] 7. (코드 변경이 있을 때만) git commit & push (작은 단위) — 볼트는 커밋하지 않는다
 - [ ] 8. (개정·평가셋 변경 시) eval before/after — bash eval/run.sh --tag before|after
 - [ ] 9. [LLM] 채팅에서 개정 조문 질의해 근거 패널 출처 [규정명 제N조]가 새 내용을 가리키는지 확인
 ```
@@ -248,10 +261,12 @@ python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma
 >
 > | 산출물 | 주기 | 내용 |
 > |---|---|---|
-> | `vault-{prod,dev}.tar.gz` | 매일 | **볼트 전체**(md 710개, ~1.9MB) |
-> | `app-{prod,dev}.db` | 매일 | 온라인 백업 API(WAL 일관) + `PRAGMA integrity_check` |
-> | `app_secret-{prod,dev}` | 매일 | JWT 서명키 |
-> | `test_credentials-{prod,dev}` | 매일 | 검증 계정 비밀번호(docs/63 §5) |
+> | `vault-{prod,test}.tar.gz` | 매일 | **볼트 전체**(2026-07-29 기준 md 710개·~1.9MB — 매회 md 수는 `backup.log`에 남는다) |
+> | `app-{prod,test}.db` | 매일 | 온라인 백업 API(WAL 일관) + `PRAGMA integrity_check` |
+> | `app_secret-{prod,test}` | 매일 | JWT 서명키 |
+> | `test_credentials-{prod,test}` | 매일 | 검증 계정 비밀번호(docs/63 §5) |
+>
+> 라벨: 2026-10-08 역할 교체부터 `prod` = 운영 트리 `/home/mhchoi/kei-dev-0703`, `test` = `/KEIAdminSuperv`(그 전 `dev` 라벨은 지금의 운영 트리였다 — `deploy/backup-appdb.sh` 끝부분).
 > | `source-*.tar.gz` | **월 1회** | 원본 HWP·연구자료(~86MB — 거의 안 바뀌어 월 단위) |
 >
 > **계정 운영 CLI**: `APP_DB=tools/app.db python tools/user_admin.py list | reset-pw <user> [--password ...] | delete <user> --yes`
@@ -280,27 +295,28 @@ python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma
 | 원본 HWP | 재변환 불가 | `source-*.tar.gz`(월 1회) |
 | `chroma/`·`out/` | — | 볼트에서 재생성(02 / npm run build) |
 
-⚠ **dev 워크트리의 볼트 사본은 백업이 아니다** — 같은 디스크에 있어 고장 범위가 같다.
+⚠ **다른 작업트리(운영↔테스트)의 볼트 사본은 백업이 아니다** — 같은 디스크에 있어 고장 범위가 같다.
 
 ### 복구 절차
 
 ```bash
 B=~/kei-backups/2026-07-29        # 복구 시점 선택
+P=/home/mhchoi/kei-dev-0703       # 운영 트리(2026-10-08~). 그 전엔 /KEIAdminSuperv가 운영이었다
 
 # ① 볼트 (최우선)
-tar xzf $B/vault-prod.tar.gz -C /KEIAdminSuperv/
-find /KEIAdminSuperv/KEI-행정가이드 -name '*.md' | wc -l    # 710개 기대
+tar xzf $B/vault-prod.tar.gz -C $P/
+find $P/KEI-행정가이드 -name '*.md' | wc -l    # 그 날짜 backup.log의 md 수와 같아야 한다
 
 # ② 운영 상태 — PM2 중지 후 교체
 pm2 stop kei-rag-api
-cp $B/app-prod.db /KEIAdminSuperv/tools/app.db
-cp $B/app_secret-prod /KEIAdminSuperv/tools/.app_secret
-chmod 600 /KEIAdminSuperv/tools/app.db /KEIAdminSuperv/tools/.app_secret
+cp $B/app-prod.db $P/tools/app.db
+cp $B/app_secret-prod $P/tools/.app_secret
+chmod 600 $P/tools/app.db $P/tools/.app_secret
 pm2 start kei-rag-api
 
-# ③ 파생물 재생성
-python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma
-cd web && NEXT_PUBLIC_BUILD_ID=$(git rev-parse --short HEAD) VAULT_DIR=/KEIAdminSuperv/KEI-행정가이드 npm run build
+# ③ 파생물 재생성(운영 트리에서, nvm Node 22)
+cd $P && python tools/02_chunk_and_embed.py --vault KEI-행정가이드 --db tools/chroma
+cd $P/web && NEXT_PUBLIC_BUILD_ID=$(git rev-parse --short HEAD) VAULT_DIR=$P/KEI-행정가이드 npm run build
 ```
 
 > [!warning]
@@ -364,8 +380,8 @@ python tools/review_queue.py --feedback tools/.feedback_signals.json
 | 대상 | 무엇을 보나 | 빠른 점검 | 빨간불 신호 |
 | --- | --- | --- | --- |
 | 격리 Ollama (`kei-ollama-v031`) | OpenAI 호환 엔드포인트 생존 | `curl -s http://127.0.0.1:11436/v1/models` | 연결 거부 / 모델 목록 빔 |
-| RAG API (`kei-rag-api`) | `/v1/*`·`/app/*` 응답·출처 주입 | `curl -s http://127.0.0.1:9000/v1/models` · `pm2 status` | 500 / `x_sources` 빔 / 프로세스 Down |
-| 프론트 (`kei-guide`) | 정적 서빙·프록시 | `curl -s http://127.0.0.1:3100/api/rag/health` | 502 / 드로어 "문서를 불러오지 못했습니다" |
+| RAG API (`kei-rag-api`) | `/v1/*`·`/app/*` 응답·출처 주입·검색 제공자 상태 | `curl -s http://127.0.0.1:9001/health` · `pm2 status` | 500 / `x_sources` 빔 / `status: degraded`(`kure` 상태·fallbacks — data05 검색 강등) / 프로세스 Down |
+| 프론트 (`kei-guide`) | 정적 서빙·프록시 | `curl -s http://127.0.0.1:3101/api/rag/health` | 502 / 드로어 "문서를 불러오지 못했습니다" |
 | 디스크 | 모델 가중치·Chroma·로그·app.db 여유 | `df -h` | 임베딩/빌드 중 No space |
 | GPU(2×Quadro RTX 6000) | VRAM·사용률·온도 | `nvidia-smi` | OOM / 프로세스 미점유 |
 | nginx | 정적 서빙·라우팅 | `nginx -t` + `systemctl status nginx` | 502/504, config 오류 |
@@ -386,7 +402,7 @@ pm2 status
 ```
 
 > [!note]
-> 모니터링 엔드포인트(`11436`/`9000`/`3100`)는 사내·디버그용이며 인터넷에 열지 않는다. RAG API는 기동 시 워밍업(임베딩 KURE-v1 로드 + LLM `keep_alive=-1` 상주)과 주기 keep-alive(`OLLAMA_PING_SECONDS` 기본 240s)로 콜드스타트를 막는다 — `pm2 restart kei-rag-api` 직후 첫 응답은 워밍업 때문에 잠깐 느릴 수 있다.
+> 모니터링 엔드포인트(`11436`/`9001`/`3101` — 테스트는 `9000`)는 사내·디버그용이며 인터넷에 열지 않는다. RAG API는 기동 시 워밍업(임베딩 KURE-v1 로드 + LLM `keep_alive=-1` 상주)과 주기 keep-alive(`OLLAMA_PING_SECONDS` 기본 240s)로 콜드스타트를 막는다 — `pm2 restart kei-rag-api` 직후 첫 응답은 워밍업 때문에 잠깐 느릴 수 있다.
 
 > [!todo] 확인 필요: 정식 모니터링 스택·호스트
 > 현재는 대시보드 + 수동 점검(curl/`nvidia-smi`/`df`/`pm2`) 기준이다. Prometheus/Grafana·로그 수집·알림(예: 디스크 80% 경고)을 둘지, 어떤 사내 호스트에서 돌릴지는 [06 배포](06-deployment.md)·[08 로드맵](08-roadmap.md)에서 정한다.
@@ -405,7 +421,8 @@ deploy/release를 코드 한 벌로 분리한다 — 포트를 새로 열지 않
 > 현재 레지스트리 플래그(예): `changelog`(새로워진 점 배너·페이지)·`help_hub`(도움말 허브)·`graph_expand_regs`·**`source_type_badges`**(채팅 근거 출처 성격 배지 — 📜 규정 공식 원문 vs 📘 가이드 참고)·**`content_search`**(둘러보기 원문 내용 전문검색 + 검색범위 선택 제목·번호·분류·내용, `search-index.json` lazy-load). 각 플래그는 off로 배포→dev 검증→on→안정 시 제거가 기본이며, 전체 목록·만료일은 [13 기능 플래그](13-feature-flags.md).
 
 ```bash
-# 운영자 계정을 관리자로 지정(미지정이면 아무도 토글 불가) — ecosystem.config.js env로 박는다
+# 운영자 계정을 관리자로 지정(미지정이면 아무도 토글 불가) — gitignore된 tools/ecosystem.local.js에 둔다
+# (커밋본 deploy/ecosystem.prod.config.js의 APP_ADMINS는 비워 둔다)
 # 예: APP_ADMINS="<운영자아이디>"  → pm2 restart kei-rag-api 로 반영
 pm2 restart kei-rag-api
 ```
@@ -416,6 +433,9 @@ pm2 restart kei-rag-api
 ---
 
 ## 10.8 운영(prod) · 개발(dev) 병행 + 심층 롤백
+
+> [!note] 2026-12-14 현재 — 아래 표는 2026-07 기록이다
+> 2026-10-08 역할 교체로 **운영 = `/home/mhchoi/kei-dev-0703`(main, 3101/9001, `kei-guide`·`kei-rag-api`)**, **테스트 = `/KEIAdminSuperv`(dev, API 9000·웹 3102 평소 꺼 둠, `kei-*-test`)**, 2026-12-14부터 3100 = 예전 화면 운영본(`kei-guide-classic` → 9001)이다. `kei-*-dev` 프로세스와 `ecosystem.dev-0703.config.js`는 더 쓰지 않는다(스텁). 정본은 [docs/60](60-브랜치-커밋-버전-규칙.md) §6·§7, 포트 맵은 [06 배포](06-deployment.md) §2.
 
 운영과 개발을 **두 포트 트랙**으로 나란히 굴린다. 개발은 별도 git worktree라 운영 사용자/기록에 영향이 없다.
 
@@ -435,10 +455,12 @@ pm2 restart kei-rag-api
 
 ## 10.9 RAG 검색·생성 운영 노브
 
-검색·생성 동작은 `rag_core.py`가 공용으로 담당하고, 환경변수로 운영 중 조절한다(기본값은 [../tools/ecosystem.config.js](../tools/ecosystem.config.js)).
+검색·생성 동작은 `rag_core.py`가 공용으로 담당하고, 환경변수로 운영 중 조절한다(운영 값은 [../deploy/ecosystem.prod.config.js](../deploy/ecosystem.prod.config.js), 테스트는 `deploy/ecosystem.test.config.js` — env는 이 파일이 정본).
 
 | 환경변수 | 기본 | 효과 | 실패 시 |
 | --- | --- | --- | --- |
+| `RAG_SEARCH_PROVIDER` | 코드 기본 `legacy`, 운영 `kurev2`(2026-12-14~) | 검색 후보를 data05 지식 서버 REST로(키 파일·TLS 검증). `KURE_RERANK=1`이면 후보를 로컬 리랭커로 재정렬 | legacy(Chroma)로 강등, `/health`에 표시 — 되돌리기는 값을 `legacy`로 바꾸고 `kei-rag-api`만 재시작(docs/75 §16) |
+| `RAG_HYBRID` | 운영·테스트 `1` | BM25+RRF 하이브리드(docs/71 A/B 합격 후 켬, 2026-10-08부터 설정 파일에 고정) | — |
 | `RAG_RERANK` | on | 밀집 top-20 → `bge-reranker-v2-m3` 재점수 → top-5(strict Hit@1 0.600→0.829) | 밀집으로 우아하게 강등 |
 | `RAG_RERANK_DEVICE` | `cuda:1` | 리랭커 배치 GPU. CPU는 ~14s라 부적합 | — |
 | `RAG_QUERY_REWRITE` | on | 멀티턴 후속 질문을 독립 검색어로 재작성(검색어만 바뀜, 답변·근거는 불변) | 원 질문으로 강등 |
@@ -446,7 +468,7 @@ pm2 restart kei-rag-api
 | `RAG_SECTION_DIVERSITY` | off | 섹션 다양성 강제(측정상 이득 없어 opt-in) | — |
 
 > [!warning]
-> **가드레일 약화 금지.** 답변이 "모른다"고 자주 한다고 해서 *"[근거]에 없으면 '규정에서 확인되지 않습니다'"* 규칙이나 출처 `[규정명 제N조]`·면책 문구를 풀지 않는다 — 면책은 `_ensure_disclaimer`로 100% 보장된다. 거부율이 높으면 회수 품질을 올리거나(리랭커·재임베딩·콘텐츠 갭) 검수 큐로 환류할 신호이지, 가드레일을 끌 신호가 아니다. 하이브리드(BM25+RRF)는 평가상 이득이 없어 기본 off(opt-in 인프라만 보존). 상세 설계는 [05 RAG 설계](05-rag-design.md)·[12 품질강화](12-품질강화.md) 참조.
+> **가드레일 약화 금지.** 답변이 "모른다"고 자주 한다고 해서 *"[근거]에 없으면 '규정에서 확인되지 않습니다'"* 규칙이나 출처 `[규정명 제N조]`·면책 문구를 풀지 않는다 — 면책은 `_ensure_disclaimer`로 100% 보장된다. 거부율이 높으면 회수 품질을 올리거나(리랭커·재임베딩·콘텐츠 갭) 검수 큐로 환류할 신호이지, 가드레일을 끌 신호가 아니다. 하이브리드(BM25+RRF)는 처음엔 평가상 이득이 없어 off였으나, docs/71 A/B 합격 뒤 켰고 2026-10-08부터 운영·테스트 설정 파일에 `RAG_HYBRID=1`로 고정했다(docs/60 §6). 상세 설계는 [05 RAG 설계](05-rag-design.md)·[12 품질강화](12-품질강화.md) 참조.
 
 ---
 
@@ -456,7 +478,7 @@ pm2 restart kei-rag-api
 
 | # | 증상 | 원인 | 조치 |
 | --- | --- | --- | --- |
-| 1 | 채팅이 답을 못 받음 / 근거 패널 빔 | `kei-rag-api` Down, 또는 `kei-guide` 프록시가 9000에 못 닿음 | `pm2 status`로 두 프로세스 Up 확인 → `curl 127.0.0.1:9000/v1/models` → 프록시 헬스 `curl 127.0.0.1:3100/api/rag/health`. 쿠키 인증은 same-origin(server.js 프록시)만 통한다 |
+| 1 | 채팅이 답을 못 받음 / 근거 패널 빔 | `kei-rag-api` Down, 또는 `kei-guide` 프록시가 9001에 못 닿음 | `pm2 status`로 두 프로세스 Up 확인 → `curl 127.0.0.1:9001/health` → 프록시 헬스 `curl 127.0.0.1:3101/api/rag/health`. 쿠키 인증은 same-origin(server.js 프록시)만 통한다 |
 | 2 | 문서 드로어가 "문서를 불러오지 못했습니다" | 빌드를 node18로 돌려 `out/docdata/*.json` 미생성 | **nvm Node 22**로 `VAULT_DIR=... npm run build` 재실행 → `out/docdata/`에 JSON 생겼는지 확인 → `pm2 reload kei-guide` |
 | 3 | 특정 HWP가 변환 결과에 안 나옴 | **암호화 HWP**·빈 본문, 또는 **파서 무한루프 timeout** → `01_hwp_to_md.py`가 skip | 암호화면 해제본 재변환. timeout 파일은 §10.7→아래 "timeout 파일 fallback 절차"로 격리 처리. skip 로그로 누락 규정 추적 |
 | 4 | 표·별표가 깨져서 마크다운에 들어옴 | hwp-hwpx-parser가 복잡한 표·별표를 평탄화 못함 | LibreOffice + H2Orestart(`ebandal/H2Orestart` oxt) → `soffice --headless --convert-to pdf` → 해당 PDF 페이지를 VLM(**Qwen2.5-VL**)에 넘겨 **표만** 마크다운으로 재추출. 원문 문구는 의역하지 않음. 별지(서식)는 정식 트랙이 있다 — `01q_byeolji_audit.py`로 A/B/C/D 감사 후 `01p` PNG를 원판 삼아 비전 전사 복원(`byeolji-restored` 마커 + 미검수 유지). 상세 docs/50 |
@@ -552,4 +574,4 @@ pm2 restart kei-rag-api
 
 ---
 
-최종 수정: 2026-07-06
+최종 수정: 2026-12-14 (운영 트리·서버 역할·data05 검색·백업 라벨 반영)

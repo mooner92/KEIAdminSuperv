@@ -9,8 +9,10 @@
 ```bash
 pm2 list | grep -E 'kei-rag-api|kei-ollama'
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:11436/api/tags   # LLM
-curl -s http://127.0.0.1:9000/healthz 2>/dev/null | head -c 200            # API
+curl -s http://127.0.0.1:9001/health | head -c 400   # 운영 API(테스트는 9000) — status·chunks·ollama·search_provider·kure
 ```
+
+> 2026-12-14 현재: 운영은 `RAG_SEARCH_PROVIDER=kurev2`라 검색 후보를 data05 지식 서버가 낸다. 이 알림의 탐지(ⓐⓑ)는 data05를 보지 않는다 — data05 장애는 legacy Chroma로 강등돼 답은 계속 나오고, `/health`의 `kure.state`·`fallbacks`(키·설정 오류면 `status: degraded`)로 드러난다([docs/75](../75-data05-KURE-v2-검색제공자.md) §16).
 
 ## 2. 가장 흔한 원인 — 재색인 후 stale 핸들
 **실측 사고**: 재색인하고 API를 재기동하지 않아 옛 chroma 컬렉션 핸들을 물고 채팅이 전부 500이었다.

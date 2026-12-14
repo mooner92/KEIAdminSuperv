@@ -13,3 +13,4 @@
 | [feedback-plan.md](feedback-plan.md) | `FeedbackPlan` |
 | [quality-digest.md](quality-digest.md) | `QualityDigest` |
 | [quality-drop.md](quality-drop.md) | `QualityDrop` |
+| [auto-surgery.md](auto-surgery.md) | `AutoSurgery` · `AutoSurgeryBlocked` |
