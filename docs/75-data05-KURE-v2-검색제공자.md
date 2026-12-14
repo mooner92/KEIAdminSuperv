@@ -428,6 +428,18 @@ git -C /home/mhchoi/kei-dev-0703 reset --hard 15169fe   # (선택) 웹 소스까
   에이전트 조문 열람(`agent_core._finish`). 머리줄은 그대로라 근거 목록 짝은 유지된다. HTML 표(`<td>`)의 쌓인 칸은 아직 그대로.
 - 확인: 단위 3종(`test_rag_core.py` 15종 통과) · 영향 시험(agent_core·agent_chat·kure_provider·failover·records·amount_judge·reg_aids) 통과 · 실답변: 쌓인 칸은 펴졌지만 9B가 여전히 지역 등급·직급 칸을 잘못 짚는다(뉴욕 숙박비 오답 지속 — §17-4). 표를 모델이 읽는 한 남는 한계 → 결정적 조회(별표 1 직급 × 별표 5 등급)가 다음 후보(사용자 결정 대기).
 
+### 16-10. 운영 배포 기록(2026-12-14, v1.16.0)
+| 항목 | 내용 |
+|---|---|
+| 계기 | 운영 `/health` degraded — 12-10 무렵부터 옛 키(`kure_horong.key`)가 새 서버에서 401, 검색이 매번 legacy로 강등(강등 2,477회 실측). 운영자: "둘다 같은 검색 시스템이 적용되어야 해. 디자인만 다르게"(3101 새 화면·3100 예전 화면 모두 API 9001) |
+| 반영 | `fix/adminkb-regs`(3423275) → dev → main `--no-ff`(v1.16.0) · 운영 설정 `KURE_API_KEY_FILE`=새 키 경로·`KURE_RERANK=1`·`KURE_RECORDS_ENABLED=0`(새 서버에 `/v1/records` 없음 404)·`KURE_KB_ENABLED=0`(통합 지식은 사용자 결정 후) — 미리보기 3199와 같은 검색 설정 |
+| 재시작 | `kei-rag-api`만 16:09:24 → 16:09:42 `/health` 200. kei-guide·kei-guide-classic·기타 무접촉. pm2 저장(미리보기 제외) |
+| 배포 후 | `/health` ok(degraded 해소) · kure ok·오류 0·강등 0 · records/kb off · 3101·3100 첫 화면 200·문서 302·비로그인 채팅 401·`/api/rag/health` ok · 루프백 3문항(무상태 `kei-agent`, 채팅 기록 없음): 근거 제공자 kurev2·강등 표지 0 · 단위 시험 15종 통과 |
+| 관찰 | 전결 질문 1건("연구용 물품 구매 전결권자")이 위임전결 표를 근거로 못 잡아 '규정에서 확인되지 않습니다'로 답함 — 배포 결함 아님(검색 품질 과제) |
+| 미확인 | 로그인 후 채팅 화면(운영이라 verify 미실행) |
+| 백업 | `~/horong-adminkb-deploy-20261214/`(700): 배포 전 HEAD·운영 설정·health·PM2 상태(600) · 로컬 태그 `backup/pre-adminkb-20261214`(3fe0612) |
+| 되돌리기 | ① 검색만 legacy로: 운영 설정 `RAG_SEARCH_PROVIDER: "legacy"` → `pm2 restart /home/mhchoi/kei-dev-0703/deploy/ecosystem.prod.config.js --only kei-rag-api`(errored면 같은 인자로 `pm2 start`) ② 코드까지: `git -C /home/mhchoi/kei-dev-0703 reset --hard 3fe0612` 후 같은 재시작 → pm2 저장(미리보기 제외) |
+
 ## 17. 통합 지식 연결 — 정리 카드·대표 페이지·플레이북(2026-12-14, 미리보기)
 ### 17-1. 결정·배경
 - 사용자 결정(2026-12-14): "새 MCP 만든거 활용해야지. 기존거보다 저게 나을걸. 근거조문 표현 방식도 바뀌어야 할 듯." —
