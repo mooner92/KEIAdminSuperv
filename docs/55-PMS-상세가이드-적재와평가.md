@@ -138,8 +138,9 @@ CUDA_VISIBLE_DEVICES=1 .venv/bin/python 02_chunk_and_embed.py \
   --vault ../KEI-행정가이드 --db chroma --collection kei_regs
 CHROMA_DIR=chroma RAG_COLLECTION=kei_regs .venv/bin/python test_pms_chunking.py
 # ⚠ 리랭커 on = 프로덕션 동일 조건(빼면 6%p 낮게 나온다)
+# 모델 = 운영과 같은 이름(2026-12-16~ Qwen4-35B-A3B — 이 문서의 실측 수치는 Qwen3.5-9B 시절. 다른 이름은 404)
 CHROMA_DIR=chroma RAG_COLLECTION=kei_regs RAG_RERANK=1 RAG_RERANK_DEVICE=cuda:1 \
-  VLLM_BASE=http://127.0.0.1:11436/v1 LLM_MODEL="hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M" \
+  VLLM_BASE=http://127.0.0.1:11436/v1 LLM_MODEL="hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M" \
   .venv/bin/python ../eval/pms_audit.py --out ../eval/reports/pms-audit.json
 # ⑥ 웹 재빌드(Node 22) — 노트가 둘러보기·드로어에 뜨게
 ```

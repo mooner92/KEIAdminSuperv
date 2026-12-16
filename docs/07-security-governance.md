@@ -79,7 +79,7 @@ flowchart LR
 | --- | --- | --- |
 | 임베딩 모델 `nlpai-lab/KURE-v1` (대안 `BAAI/bge-m3`) | 사내 GPU(Quadro RTX 6000) | 없음 (로컬 추론, 1장으로 충분 — 실측) |
 | 리랭커 `BAAI/bge-reranker-v2-m3` (cross-encoder) | 사내 GPU(주로 cuda:1) | 없음 (로컬 추론, 실패 시 밀집 강등) |
-| LLM 서빙 **격리 Ollama v0.31.1** (`Qwen3.5-9B` Q4_K_M GGUF, unsloth ~5.7GB; vLLM 아님) | 사내 GPU(Quadro RTX 6000) | 없음 (OpenAI 호환 로컬 엔드포인트 `http://127.0.0.1:11436/v1`) |
+| LLM 서빙 **Ollama v0.40.22** (PM2 `kei-ollama-llm`, `Qwen4-35B-A3B` Q4_K_M GGUF, lmstudio-community; vLLM 아님 — 2026-12-16~, 서비스·에이전트 공용) | 사내 GPU(Quadro RTX 6000 ×2) + n-gram 표는 CPU 메모리 | 없음 (OpenAI 호환 로컬 엔드포인트 `http://127.0.0.1:11436/v1`, 모델은 이미 로컬 폴더에 있음 — 서빙 중 외부망 불필요) |
 | 벡터DB Chroma (`PersistentClient`, 컬렉션 `kei_regs`) — 2026-12-14부터 운영에선 강등 경로 | 로컬 디스크 (`tools/chroma/`, gitignore) | 없음 |
 | 검색 제공자 data05 지식 서버(adminkb, `RAG_SEARCH_PROVIDER=kurev2`) — 운영 검색 후보 | 사내 서버(사내망 직결) | **사내망 REST만** — 호롱 전용 키 파일(600)·TLS 검증 켬·경로 허용 목록·프록시 무시. 인터넷 호출 없음([docs/75](75-data05-KURE-v2-검색제공자.md) §2·§16, `tools/kure_client.py`) |
 | 앱 DB SQLite (User·ChatSession·Message·Flag·FlagAudit·Feedback) | 로컬 디스크 (`tools/app.db`, gitignore) | 없음 |
@@ -90,7 +90,7 @@ flowchart TB
     subgraph KEI망["KEI 사내망 (Zero Trust 경계)"]
         direction LR
         E["임베딩<br/>KURE-v1"]
-        L["LLM<br/>Ollama/Qwen3.5-9B"]
+        L["LLM<br/>Ollama/Qwen4-35B-A3B"]
         C["Chroma<br/>kei_regs"]
         E --- C
         L --- C
@@ -99,8 +99,8 @@ flowchart TB
     KEI망 -. "외부 추론 API 호출 없음" .-x INET
 ```
 
-> [!note] GPU 메모리와 9B 서빙
-> 실측 운영은 **격리 Ollama v0.31.1**이 Qwen3.5-9B **Q4_K_M GGUF(~5.7GB)** 를 서빙하므로 단일 24GB 카드에 넉넉히 들어간다. 임베딩(KURE-v1)은 1장으로 충분하다(실측). 2장은 총 48GB이지만 단일 통합 메모리가 아니라 카드별 24GB이다. NVIDIA 드라이버가 535라 v0.31.1은 CUDA 대신 Vulkan로 GPU를 사용한다(550+ 업그레이드 시 자동 CUDA 전환).
+> [!note] GPU 메모리와 답변 모델 서빙
+> 실측 운영(2026-12-16~)은 **Ollama v0.40.22**(CUDA, 드라이버 595)가 Qwen4-35B-A3B **Q4_K_M GGUF** 를 서빙한다 — 가중치 약 20GB가 두 카드에 나뉘고 n-gram 표(13.1GB)는 CPU 메모리에 남는다([docs/15 §10](15-LLM-교체-Qwen3.5.md)). 임베딩(KURE-v1)·리랭커는 API마다 GPU에 상주한다. 2장은 총 48GB이지만 단일 통합 메모리가 아니라 카드별 24GB이다. 이전 Qwen3.5-9B(격리 v0.31.1·Vulkan)는 퇴역.
 > 2×Quadro RTX 6000은 **공유·변동적**이라 모델 배치 전 `nvidia-smi`로 실제 점유를 확인한다(CLAUDE.md의 GPU 줄은 불안정). 리랭커/재색인은 여유 GPU(주로 cuda:1)에 올린다.
 
 > [!warning] 외부 추론 API 도입 금지(설계 변경 시 ADR 필요)
@@ -280,4 +280,4 @@ tools/.feedback_signals.json
 
 ---
 
-최종 수정: 2026-12-14 (data05 검색·키 파일·포트·볼트 보관 서술 반영)
+최종 수정: 2026-12-16 (답변 모델 Qwen4-35B-A3B · `kei-ollama-llm`) · 이전: 2026-12-14 (data05 검색·키 파일·포트·볼트 보관 서술 반영)
