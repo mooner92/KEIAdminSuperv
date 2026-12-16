@@ -23,7 +23,7 @@ DAILY = HERE / "daily"
 def _params_now() -> dict:
     """현재 실구성 — 재현성의 핵심. env 우선(크론이 PM2 밖이라 기본값 폴백 명시)."""
     return {
-        "llm": os.environ.get("LLM_MODEL", "hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M"),
+        "llm": os.environ.get("LLM_MODEL", "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M"),
         "collection": os.environ.get("RAG_COLLECTION", "kei_regs"),
         "rerank": os.environ.get("RAG_RERANK", "1"),
         "topk": os.environ.get("RAG_TOPK", "5"),
