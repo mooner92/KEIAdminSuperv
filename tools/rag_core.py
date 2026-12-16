@@ -286,10 +286,13 @@ def _annex_after_parent(srcs: list, blocks: list, parent_of: dict) -> None:
 # RAG에선 사고를 끄고 답만 받는다 — 스트리밍/후처리(두괄식·면책·출처) 안정.
 # ⚠ 세대별 제어가 다르다(실측): qwen3 = 시스템 '/no_think' 지시 / qwen3.5 = 요청 파라미터 think:false
 #   ('/no_think'는 qwen3.5에 무효 — thinking이 그대로 돈다). 모델명으로 자동 분기.
-# 강제 토글(RAG_NO_THINK=0/1)도 지원. 미설정이면 모델명에 'qwen3' 있으면 자동 on.
+# 강제 토글(RAG_NO_THINK=0/1)도 지원. 미설정이면 모델명에 'qwen3'(3.5 포함)·'qwen4'가 있으면 자동 on.
+# ⚠ qwen4를 빠뜨리면 사고가 켜진 채 답한다 — Qwen4-35B-A3B는 기본이 사고 on(reasoning_effort=high).
 _env_nt = os.environ.get("RAG_NO_THINK")
-NO_THINK = ("qwen3" in LLM_MODEL.lower()) if _env_nt is None else (_env_nt not in ("0", "", "false", "False"))
-QWEN35 = "qwen3.5" in LLM_MODEL.lower()  # think:false 파라미터 세대(qwen3.5-*)
+NO_THINK = ("qwen3" in LLM_MODEL.lower() or "qwen4" in LLM_MODEL.lower()) if _env_nt is None else (_env_nt not in ("0", "", "false", "False"))
+QWEN35 = "qwen3.5" in LLM_MODEL.lower()  # think:false 파라미터 세대(qwen3.5-*) — 아래 공백결함 정규화도 이 세대 전용
+QWEN4 = "qwen4" in LLM_MODEL.lower()     # qwen4-*: 사고 끄기는 qwen3.5와 같은 요청 파라미터(docs/15 §Qwen4)
+THINK_PARAM = QWEN35 or QWEN4            # '/no_think' 지시 대신 요청 파라미터로 사고를 끄는 세대
 _THINK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 
 # qwen3.5-9B GGUF(Q4, Vulkan 경로)가 숫자·조문 토큰 사이에 공백을 삽입하는 표기 결함이 있어
@@ -2517,7 +2520,7 @@ def _build_messages(question: str, context: str, history=None, extra_system: str
     """
     # 사고 off: qwen3.5는 요청 파라미터(think:false, _gen_extra), qwen3는 시스템 '/no_think' 지시
     sys_content = SYSTEM + (("\n" + extra_system) if extra_system else "") \
-        + ("\n/no_think" if (NO_THINK and not QWEN35) else "")
+        + ("\n/no_think" if (NO_THINK and not THINK_PARAM) else "")
     msgs = [{"role": "system", "content": sys_content}]
     for h in history or []:
         role = h.get("role")
@@ -2529,14 +2532,14 @@ def _build_messages(question: str, context: str, history=None, extra_system: str
 
 
 def _gen_extra():
-    """Ollama 확장 파라미터(extra_body). keep_alive 상주 + (qwen3.5) 사고 off.
+    """Ollama 확장 파라미터(extra_body). keep_alive 상주 + (qwen3.5·qwen4) 사고 off.
 
     ⚠ 실측(v0.31.1): OpenAI 호환(/v1) 경로에서 'think:false'는 **무시**되고(사고가 reasoning
     필드로 계속 돎 → content 빈 답), 'reasoning_effort:none'이 유효하다. 네이티브(/api/chat)는
     반대로 think:false가 유효 — 두 키를 모두 보내 어느 경로/버전에서도 사고가 꺼지게 한다.
     """
     extra = {"keep_alive": _keep_alive()}
-    if NO_THINK and QWEN35:
+    if NO_THINK and THINK_PARAM:
         extra["reasoning_effort"] = "none"  # OpenAI 호환(/v1) 경로용 — 실제 효력(실측)
         extra["think"] = False              # 네이티브 경로/타 버전 대비(무해)
     # 백엔드별 '사고 off' 방언 주입구(RAG_GEN_EXTRA, JSON). 미설정이면 위 반환값 그대로 —

@@ -62,7 +62,7 @@ def prod_flags() -> dict:
 def setup_env(flags: dict):
     """운영 kei-rag-api(deploy/ecosystem.prod.config.js)와 같은 검색·생성 설정 — 데이터 경로만 복사본."""
     env = {
-        "VLLM_BASE": "http://127.0.0.1:11436/v1", "LLM_MODEL": "hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M",
+        "VLLM_BASE": "http://127.0.0.1:11436/v1", "LLM_MODEL": "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M",
         "CHROMA_DIR": CHROMA, "RAG_COLLECTION": "kei_regs", "EMBED_MODEL": "nlpai-lab/KURE-v1",
         "RAG_TOPK": "5", "HF_HUB_OFFLINE": "1", "OLLAMA_KEEP_ALIVE": "-1",
         "RAG_RERANK": "1", "RAG_RERANK_DEVICE": "cuda:1", "RAG_RERANK_POOL": "20", "RAG_HYBRID": "1",
@@ -70,8 +70,8 @@ def setup_env(flags: dict):
         "RAG_INDEX_DIR": os.environ.get("KUREV2_INDEX_DIR", str(ROOT / "tools/index")),
         "RAG_VALUE_STORE_PATH": os.path.join(os.environ.get("KUREV2_INDEX_DIR", str(ROOT / "tools/index")),
                                              "value_store.json"),
-        "RAG_AGENT": "1", "RAG_AGENT_LLM": "kei-qwen35-agent:latest",
-        "RAG_AGENT_LLM_BASE": "http://127.0.0.1:11438/v1",
+        "RAG_AGENT": "1", "RAG_AGENT_LLM": "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M",
+        "RAG_AGENT_LLM_BASE": "http://127.0.0.1:11436/v1",
         "RAG_AGENT_BUN": "/home/mhchoi/.nvm/versions/node/v22.23.0/bin/bun",
         "RAG_SEARCH_PROVIDER": "legacy", "PYTHONUNBUFFERED": "1",
     }

@@ -28,7 +28,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 SRC = HERE / "index" / "deadlines.json"
 OUT = HERE / "index" / "deadline_labels.json"
 BASE = os.environ.get("VLLM_BASE", "http://127.0.0.1:11436/v1")
-MODEL = os.environ.get("LLM_MODEL", "hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M")
+MODEL = os.environ.get("LLM_MODEL", "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M")
 
 SYSTEM = (
     "너는 사내 규정 기한의 '표시 라벨'을 만드는 도우미다. 규정 원문 문장 하나와 추출된 기한이 주어진다.\n"

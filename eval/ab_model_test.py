@@ -41,13 +41,16 @@ JUDGE_SYS = (
 )
 
 
-def pick_questions(n: int = 100, seed: int = 42):
+def pick_questions(n: int = 100, seed: int = 42, refuse_n: int = 0):
     bank = load_bank()
     golden = [b for b in bank if b.get("골든") and b.get("유형") != "거부형"
               and b.get("상태") not in ("retire", "stale")]
     refuse = [b for b in bank if b.get("유형") == "거부형"]
     random.seed(seed)
     sample = random.sample(golden, min(n, len(golden)))
+    # 문항은행이 커지며 거부형만 1,111개(2026-12) — 전부면 몇 시간. refuse_n>0이면 같은 seed로 그만큼만 뽑는다
+    if refuse_n and len(refuse) > refuse_n:
+        refuse = random.sample(refuse, refuse_n)
     return sample, refuse
 
 
@@ -60,14 +63,14 @@ def golden_hit(answer: str, golden: str) -> bool:
     return sum(1 for x in gg if x in a) / max(1, len(gg)) >= 0.55
 
 
-def run_answers(tag: str) -> int:
+def run_answers(tag: str, refuse_n: int = 0) -> int:
     """현재 env LLM_MODEL로 전 문항 답변 생성(rag_core 직접 — 서비스 동일 경로)."""
     spec = importlib.util.spec_from_file_location("rag_core", ROOT / "tools" / "rag_core.py")
     rc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rc)
-    print(f"[{tag}] LLM_MODEL={rc.LLM_MODEL} · QWEN35플래그={rc.QWEN35} · NO_THINK={rc.NO_THINK}")
+    print(f"[{tag}] LLM_MODEL={rc.LLM_MODEL} · QWEN35플래그={rc.QWEN35} · QWEN4={getattr(rc, 'QWEN4', None)} · NO_THINK={rc.NO_THINK}")
 
-    sample, refuse = pick_questions()
+    sample, refuse = pick_questions(refuse_n=refuse_n)
     out_f = AB_DIR / f"{tag}.answers.jsonl"
     done = set()
     if out_f.exists():  # 이어하기(중단 대비)
@@ -162,9 +165,10 @@ if __name__ == "__main__":
     ap.add_argument("--tag", help="답변 생성 모드: 이 태그로 저장(모델은 env LLM_MODEL)")
     ap.add_argument("--grade", action="store_true")
     ap.add_argument("--tags", default="qwen35,qwythos")
+    ap.add_argument("--refuse-n", type=int, default=0, help="거부형 문항 표본 수(0=전부)")
     a = ap.parse_args()
     if a.grade:
         raise SystemExit(grade([t.strip() for t in a.tags.split(",")]))
     if not a.tag:
         ap.error("--tag 또는 --grade 필요")
-    raise SystemExit(run_answers(a.tag))
+    raise SystemExit(run_answers(a.tag, a.refuse_n))
