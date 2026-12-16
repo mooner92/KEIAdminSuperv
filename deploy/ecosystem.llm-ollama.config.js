@@ -16,6 +16,7 @@
  *   n-gram 표(per_layer_token_embd, 13.1GB)는 llama.cpp가 CPU 메모리에 둔다(조회만 하는 표라 속도 영향 없음).
  *   KV는 32K × 2슬롯에 약 1.6GB. **임베딩·리랭커(API)와 Tincase 모델을 먼저 올리고 이 모델을 마지막에 올린다** —
  *   올라갈 때 남은 자리에 맞춰 나뉘므로, 먼저 올라가면 나중에 뜨는 API가 GPU 자리를 못 얻는다.
+ *   재부팅 때는 PM2가 한꺼번에 띄우므로 시작 래퍼(ollama-llm-start.sh)가 부팅 직후에만 120초 기다린다.
  * ⛔ 외부망 불필요(모델은 이미 OLLAMA_MODELS에 있다). Ollama 공식 저장소(R2)는 사내망에서 막혀 있다 —
  *   모델은 Hugging Face판(hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M)을 받았다.
  *
@@ -26,9 +27,9 @@ module.exports = {
   apps: [
     {
       name: "kei-ollama-llm",
-      script: "/home/mhchoi/ollama-0.40.22/bin/ollama",
-      args: "serve",
-      interpreter: "none",
+      // 부팅 직후에만 120초 기다렸다가 `ollama serve`(ollama-llm-start.sh — GPU 순서, 위 주석)
+      script: "/home/mhchoi/kei-dev-0703/deploy/ollama-llm-start.sh",
+      interpreter: "/bin/bash",
       cwd: "/home/mhchoi",
       autorestart: true,
       max_restarts: 10,
