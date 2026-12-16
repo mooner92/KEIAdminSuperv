@@ -20,8 +20,8 @@
 | Chroma 인덱스 (`tools/chroma/`) | 벡터 검색 DB, 컬렉션 `kei_regs` — 운영에선 강등 경로(2026-12-14~) | ❌ 파생물 | `02_chunk_and_embed.py` 재실행 |
 | data05 지식 서버 (adminkb) | 운영 검색 후보(REST, `RAG_SEARCH_PROVIDER=kurev2`) | ❌ 외부(사내) 서비스 — 호롱이 관리하지 않음 | 장애면 자동 legacy 강등, `/health`에 표시(docs/75) |
 | 정적 사이트 `web/out/` | [뇌]+[LLM] 통합 앱(빌드 산출물) | ❌ 파생물 | `npm run build`(nvm Node 22) |
-| 격리 Ollama v0.31.1 (`kei-ollama-v031`) | [LLM] LLM 서빙(OpenAI 호환, `:11436`) | ❌ 서빙 프로세스 | `pm2 restart kei-ollama-v031` |
-| 에이전트 Ollama (`kei-ollama-agent`) | 에이전트 답변 LLM(`:11438`, docs/74) | ❌ 서빙 프로세스 | `pm2 restart kei-ollama-agent` |
+| 답변 LLM Ollama v0.40.22 (`kei-ollama-llm`) | [LLM] LLM 서빙(OpenAI 호환, `:11436`, Qwen4-35B-A3B) — 서비스·에이전트 답변 공용(2026-12-16~, [docs/15 §10](15-LLM-교체-Qwen3.5.md)) | ❌ 서빙 프로세스 | `pm2 restart kei-ollama-llm`(재적재 23~26초) |
+| ~~에이전트 Ollama (`kei-ollama-agent`)~~ | 2026-12-16 퇴역 — 에이전트도 `kei-ollama-llm`(`:11436`)을 쓴다. 옛 `:11438` 설정은 롤백용(docs/15 §10.7) | — | — |
 | `04_rag_api.py` (`kei-rag-api`) | 통제형 RAG API + `/app/*` 마운트 | ❌ 코드 | PM2 재기동 |
 | `web/server.js` (`kei-guide`) | 정적 서빙 + **서버 로그인 게이트**(JWT 검증, docs/44) + `/api/rag/*` 프록시 + `/forms-pdf/*` 직결 서빙 | ❌ 코드 | PM2 재기동 |
 | 별지 산출물 (`web/public/forms-pdf/`·`tools/byeolji_png/`·`tools/index/byeolji_manifest.json`) | 서식 다운로드·복원 검수 원판 | ❌ 파생물 | `01p_byeolji_pdf.py` 재실행(재색인 훅이 증분 실행) |
@@ -33,7 +33,7 @@
 > ⚠ **재생성 사슬의 뿌리는 볼트다.** chroma·out은 볼트에서 다시 만들 수 있지만 **볼트는 어디서도 재생성할 수 없다** — HWP 변환 + 사람 검수 + 가이드 집필이 들어간 결과물이고, 공개 레포라 git에도 없다. 볼트를 잃으면 프로젝트를 잃는다(§10.5).
 
 > [!note]
-> 서빙 실측 스택은 **격리 Ollama v0.31.1**(PM2 `kei-ollama-v031`, OpenAI 호환 `127.0.0.1:11436/v1`, ctx 8K, 모델 `Qwen3.5-9B Q4_K_M` GGUF·unsloth)다. vLLM이 아니다. 공유 Ollama(`:11434`, v0.24.0, 동료 운용)는 qwen3_5 아키텍처를 지원하지 않아 미사용이니 건드리지 않는다. Open WebUI는 같은 RAG API를 쓰는 선택적 폴백이며 기본 채택 화면이 아니다(채팅은 `web/` 앱에 통합).
+> 서빙 실측 스택은 **Ollama v0.40.22 하나**(PM2 `kei-ollama-llm`, OpenAI 호환 `127.0.0.1:11436/v1`, ctx 32K × 2슬롯, keep_alive -1, CUDA, 모델 `Qwen4-35B-A3B Q4_K_M` GGUF·lmstudio-community, 설정 `deploy/ecosystem.llm-ollama.config.js`)다(2026-12-16~, [docs/15 §10](15-LLM-교체-Qwen3.5.md)). vLLM이 아니다. 서비스·에이전트 답변이 **같은 모델 이름·같은 러너**를 쓴다 — 이름이나 num_ctx가 다르면 Ollama가 모델을 다시 올린다(23~26초). 재부팅 시 API(임베딩·리랭커)가 GPU를 먼저 잡고 Qwen4가 마지막에 올라가야 한다(시작 래퍼 `deploy/ollama-llm-start.sh`가 부팅 직후에만 120초 대기). 공유 Ollama(`:11434`, v0.24.0, 동료 운용)는 미사용이니 건드리지 않는다. Open WebUI는 같은 RAG API를 쓰는 선택적 폴백이며 기본 채택 화면이 아니다(채팅은 `web/` 앱에 통합).
 
 ### PM2 프로세스
 
@@ -52,7 +52,7 @@ pm2 reload kei-guide            # 프론트 무중단 재시작(빌드 산출물
 ```
 
 > [!warning]
-> `kei-admin-rag`는 **PM2 프로세스명이 아니라 OpenAI 모델 id**(`RAG_MODEL_ID`)다. 앱 프로세스는 `kei-rag-api`·`kei-guide` 둘이고, LLM 서빙은 별도 PM2 프로세스 `kei-ollama-v031`(격리 Ollama v0.31.1)이 맡는다(§10.1).
+> `kei-admin-rag`는 **PM2 프로세스명이 아니라 OpenAI 모델 id**(`RAG_MODEL_ID`)다. 앱 프로세스는 `kei-rag-api`·`kei-guide` 둘이고, LLM 서빙은 별도 PM2 프로세스 `kei-ollama-llm`(Ollama v0.40.22, Qwen4-35B-A3B — 2026-12-16 이전엔 `kei-ollama-v031`)이 맡는다(§10.1).
 
 ---
 
@@ -379,7 +379,7 @@ python tools/review_queue.py --feedback tools/.feedback_signals.json
 
 | 대상 | 무엇을 보나 | 빠른 점검 | 빨간불 신호 |
 | --- | --- | --- | --- |
-| 격리 Ollama (`kei-ollama-v031`) | OpenAI 호환 엔드포인트 생존 | `curl -s http://127.0.0.1:11436/v1/models` | 연결 거부 / 모델 목록 빔 |
+| 답변 LLM Ollama (`kei-ollama-llm`) | 엔드포인트 생존·Qwen4 상주 | `curl -s http://127.0.0.1:11436/api/ps` (· `/v1/models`) | 연결 거부 / `models` 빔(상주 안 함) / `context_length`≠32768 / `size_vram`이 크게 작음(CPU로 밀림) |
 | RAG API (`kei-rag-api`) | `/v1/*`·`/app/*` 응답·출처 주입·검색 제공자 상태 | `curl -s http://127.0.0.1:9001/health` · `pm2 status` | 500 / `x_sources` 빔 / `status: degraded`(`kure` 상태·fallbacks — data05 검색 강등) / 프로세스 Down |
 | 프론트 (`kei-guide`) | 정적 서빙·프록시 | `curl -s http://127.0.0.1:3101/api/rag/health` | 502 / 드로어 "문서를 불러오지 못했습니다" |
 | 디스크 | 모델 가중치·Chroma·로그·app.db 여유 | `df -h` | 임베딩/빌드 중 No space |
@@ -394,7 +394,8 @@ nvidia-smi
 df -h
 du -sh tools/chroma KEI-행정가이드 web/out tools/app.db 2>/dev/null
 
-# Ollama 생존 + 서빙 모델 확인
+# Ollama 생존 + 상주 모델 확인 (Qwen4: size_vram ≈ 21GB · expires_at 먼 미래 · context_length 32768)
+curl -s http://127.0.0.1:11436/api/ps
 curl -s http://127.0.0.1:11436/v1/models | head
 
 # PM2 프로세스 상태
@@ -574,4 +575,4 @@ pm2 restart kei-rag-api
 
 ---
 
-최종 수정: 2026-12-14 (운영 트리·서버 역할·data05 검색·백업 라벨 반영)
+최종 수정: 2026-12-16 (답변 LLM Qwen4-35B-A3B · `kei-ollama-llm` 하나로 통합 반영) · 이전: 2026-12-14 (운영 트리·서버 역할·data05 검색·백업 라벨 반영)

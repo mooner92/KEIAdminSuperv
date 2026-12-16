@@ -3,7 +3,7 @@
 > 하나의 볼트, 두 개의 화면을 운영 서버에 올린다. [뇌] Next.js 정적 사이트와 [LLM] 통합 채팅(같은 Next 앱)을 같은 마크다운 볼트 위에서 서빙하고, 둘 다 Cloudflare Zero Trust 뒤에 둔다. 답변 LLM은 현재 Ollama(OpenAI 호환)로 구동한다. LLM에는 로그인/회원가입, 채팅기록 영속화, 멀티턴 기억, 메시지별 근거 저장이 추가되어 SQLite DB(`tools/app.db`)와 JWT 서명키(`tools/.app_secret`)를 운영 자산으로 함께 관리한다.
 > 이 문서는 운영 배포의 토폴로지·포트·절차를 정리한다. 실제 소스는 [`../deploy/README.md`](../deploy/README.md), [`../deploy/docker-compose.yml`](../deploy/docker-compose.yml), [`../deploy/setup_ubuntu_hwp.sh`](../deploy/setup_ubuntu_hwp.sh)이다.
 >
-> **2026-12-14 현재(v1.16.0)**: 운영 = 웹 3101 → API 9001(작업트리 `/home/mhchoi/kei-dev-0703` = main, `deploy/ecosystem.prod.config.js`) · 예전 화면 운영본 3100 → 같은 9001 · 테스트 API 9000(`/KEIAdminSuperv` = dev). 운영 검색 후보는 data05 지식 서버(adminkb) REST이고 로컬 Chroma는 강등 경로다([docs/75](75-data05-KURE-v2-검색제공자.md) §16). 2026-10-08 이전 배치(3100=운영·3101=개발)와 교체 경위는 [docs/60](60-브랜치-커밋-버전-규칙.md) §6·§7.
+> **2026-12-16 현재(v1.19.0)**: 운영 = 웹 3101 → API 9001(작업트리 `/home/mhchoi/kei-dev-0703` = main, `deploy/ecosystem.prod.config.js`) · 예전 화면 운영본 3100 → 같은 9001 · 테스트 API 9000(`/KEIAdminSuperv` = dev). 운영 검색 후보는 data05 지식 서버(adminkb) REST이고 로컬 Chroma는 강등 경로다([docs/75](75-data05-KURE-v2-검색제공자.md) §16). 답변 LLM은 Ollama v0.40.22(PM2 `kei-ollama-llm`, `127.0.0.1:11436`)의 Qwen4-35B-A3B 하나를 서비스·에이전트 답변이 같이 쓴다([docs/15 §10](15-LLM-교체-Qwen3.5.md)). 2026-10-08 이전 배치(3100=운영·3101=개발)와 교체 경위는 [docs/60](60-브랜치-커밋-버전-규칙.md) §6·§7.
 
 ---
 
@@ -30,7 +30,7 @@ flowchart LR
         subgraph SECRETARY["LLM 백엔드 — 통제형 RAG + 인증/기록"]
             RAGAPI["04_rag_api<br/>(kei-rag-api · PM2 · 127.0.0.1:9001)<br/>/v1/* + /app/*"]
             CHROMA[("Chroma<br/>kei_regs · KURE-v1<br/>(강등 경로)")]
-            OLLAMA["Ollama v0.31.1 (격리)<br/>(OpenAI 호환 · 127.0.0.1:11436)"]
+            OLLAMA["Ollama v0.40.22 · Qwen4-35B-A3B<br/>(OpenAI 호환 · 127.0.0.1:11436)"]
             APPDB[("SQLite<br/>tools/app.db<br/>user · chatsession · message<br/>flag · flagaudit · feedback")]
             SECRET["tools/.app_secret<br/>(JWT 서명키 · 0600)"]
             RAGAPI -. 강등 .-> CHROMA
@@ -75,8 +75,8 @@ flowchart LR
 | kei-guide-classic (예전 화면 운영본) | 복사본 `server.js` (PM2) | `0.0.0.0:3100` | v1.15.0 직전 빌드 복사본(다시 빌드 안 함) → 운영 API 9001(실데이터) |
 | kei-rag-api-test / kei-guide-test (테스트) | PM2 | `127.0.0.1:9000` / `3102` | 작업트리 `/KEIAdminSuperv`(dev). 테스트 웹은 평소 꺼 둠 |
 | kei-preview-web / kei-preview-api (미리보기) | PM2(임시) | `3199` / `9003` | `pm2 save` 안 함. `web/verify-*.mjs` 기본 대상 |
-| Ollama | `kei-ollama-v031` (PM2 · 격리 v0.31.1) | `127.0.0.1:11436` | OpenAI 호환 `/v1`. 답변 LLM(ctx 8K). 동료 운용 공유 Ollama(`11434`)와 분리 |
-| 에이전트 Ollama | `kei-ollama-agent` (PM2) | `127.0.0.1:11438` | 에이전트 답변 전용(32K 별칭 `kei-qwen35-agent`, docs/74). ⚠ 11437은 다른 앱이 씀 |
+| Ollama | `kei-ollama-llm` (PM2 · v0.40.22, CUDA) | `127.0.0.1:11436` | OpenAI 호환 `/v1`. 답변 LLM Qwen4-35B-A3B(ctx 32K × 2슬롯) — **서비스·에이전트 답변 공용**(같은 모델 이름·같은 러너, 2026-12-16~, [docs/15 §10](15-LLM-교체-Qwen3.5.md)). 동료 운용 공유 Ollama(`11434`)와 분리. ⚠ 11437은 다른 앱(`tincase-ollama`)이 씀 |
+| ~~에이전트 Ollama~~ | ~~`kei-ollama-agent`~~ (PM2) | ~~`127.0.0.1:11438`~~ | **2026-12-16 퇴역** — 옛 에이전트 전용(Qwen3.5 32K 별칭, docs/74). 롤백용 설정만 남김 |
 | Open WebUI | `kei-webui` (docker, **선택**) | `3000:8080` | 같은 RAG API를 쓰는 관리자 폴백(§4) |
 | embeddings-tei | `kei-embeddings` (docker, **선택**) | `8080:80` | Open WebUI 내장 RAG를 쓸 때만 |
 | Next dev ([뇌]) | `cd web && npm run dev` | 스크립트 기본 `3100` | 로컬 미리보기 전용. ⚠ 3100은 예전 화면 운영본이 쓰므로 빈 포트로 띄운다 |
@@ -195,7 +195,8 @@ sequenceDiagram
 | [`../deploy/ecosystem.prod.config.js`](../deploy/ecosystem.prod.config.js) | `kei-guide` · `kei-rag-api` (· `kei-feedback-analyzer`, 켤 때만) | `0.0.0.0:3101` · `127.0.0.1:9001` | **운영** — 작업트리 `/home/mhchoi/kei-dev-0703`(main). `kei-guide`는 `web/out/` 서빙 + `trailingSlash` 라우팅 + `/api/rag/*`·`/api/app/*` → 9001 리버스 프록시(쿠키·`set-cookie` 전달). `kei-rag-api`는 통제형 RAG(`/v1/*`) + 인증·채팅·플래그·피드백·통계(`/app/*`), env로 Ollama·리랭커·검색 제공자 연결. SQLite `tools/app.db` + JWT 키 `tools/.app_secret`. **LAN 비노출** |
 | [`../deploy/ecosystem.classic.config.js`](../deploy/ecosystem.classic.config.js) | `kei-guide-classic` | `0.0.0.0:3100` | 예전 화면 운영본(복사본, 다시 빌드 안 함) → 9001 |
 | [`../deploy/ecosystem.test.config.js`](../deploy/ecosystem.test.config.js) | `kei-rag-api-test` (· `kei-guide-test`) | `127.0.0.1:9000` (· `3102`) | 테스트 — 작업트리 `/KEIAdminSuperv`(dev). 웹은 평소 꺼 둠 |
-| [`../deploy/ecosystem.agent-ollama.config.js`](../deploy/ecosystem.agent-ollama.config.js) | `kei-ollama-agent` | `127.0.0.1:11438` | 에이전트 답변 전용 Ollama(docs/74) |
+| [`../deploy/ecosystem.llm-ollama.config.js`](../deploy/ecosystem.llm-ollama.config.js) | `kei-ollama-llm` | `127.0.0.1:11436` | 답변 LLM Ollama(Qwen4-35B-A3B) — 서비스·에이전트 공용. 시작 래퍼 [`ollama-llm-start.sh`](../deploy/ollama-llm-start.sh)가 부팅 직후에만 120초 기다려 API 임베딩·리랭커가 GPU를 먼저 잡게 한다 |
+| [`../deploy/ecosystem.agent-ollama.config.js`](../deploy/ecosystem.agent-ollama.config.js) | ~~`kei-ollama-agent`~~ | ~~`127.0.0.1:11438`~~ | **2026-12-16 퇴역** — 옛 에이전트 전용 Ollama(docs/74). Qwen3.5로 되돌릴 때만(docs/15 §10.7) |
 
 기동 커맨드는 각 파일 머리말에 있다(예: `pm2 start <운영 트리>/deploy/ecosystem.prod.config.js --only kei-rag-api,kei-guide`). 그 뒤 `pm2 save`(프로세스 목록 저장), 부팅 자동시작은 `pm2 startup`(systemd) 1회 별도.
 
@@ -244,15 +245,15 @@ sudo ufw allow from 192.168.1.0/24 to any port <웹 포트> proto tcp
 
 ### 4.3 Ollama 답변 LLM
 
-답변 생성 LLM은 현재 **격리 Ollama v0.31.1**(OpenAI 호환, `127.0.0.1:11436/v1`, PM2 `kei-ollama-v031`)로 구동한다. `04_rag_api.py`가 검색 근거를 주입한 뒤 Ollama로 답변을 생성하고 `[규정명 제N조]` 출처를 강제한다.
+답변 생성 LLM은 현재(2026-12-16~) **Ollama v0.40.22**(OpenAI 호환, `127.0.0.1:11436/v1`, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, keep_alive -1, CUDA·드라이버 595)로 구동한다([docs/15 §10](15-LLM-교체-Qwen3.5.md)). `04_rag_api.py`가 검색 근거를 주입한 뒤 Ollama로 답변을 생성하고 `[규정명 제N조]` 출처를 강제한다.
 
 | 항목 | 값 |
 | --- | --- |
-| 답변 모델 | `Qwen3.5-9B` Q4_K_M GGUF (`hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M`, ~5.7GB, apache-2.0) · unsloth |
+| 답변 모델 | `Qwen4-35B-A3B` Q4_K_M GGUF (`hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`, MoE 35B·활성 3B + n-gram 표 20B, apache-2.0) · 모델 폴더 `/home/mhchoi/.ollama-q4/models`(Qwen4만). 사고 off(`reasoning_effort:none`+`think:false`, 모델명 `qwen4` 자동 판정). 2026-12-16 이전은 `Qwen3.5-9B`(unsloth, ~5.7GB) |
 | 검색 | 운영(2026-12-14~, v1.16.0): data05 지식 서버(adminkb) REST 후보(`RAG_SEARCH_PROVIDER=kurev2`, 키 파일·TLS 검증 — [docs/75](75-data05-KURE-v2-검색제공자.md) §16) · 강등·테스트: `nlpai-lab/KURE-v1` + Chroma `kei_regs` |
 | 리랭커 | `BAAI/bge-reranker-v2-m3`, `RAG_RERANK_DEVICE=cuda:1`(여유 GPU), 실패 시 밀집 강등. 운영은 data05 후보도 다시 줄 세움(`KURE_RERANK=1`) |
-| 에이전트 답변 | 운영 채팅(플래그 `agent_chat`)은 같은 GGUF의 32K 별칭 `kei-qwen35-agent` @ 전용 Ollama `127.0.0.1:11438`(PM2 `kei-ollama-agent`) — [docs/74](74-에이전트-답변.md) |
-| GPU | 2×Quadro RTX 6000 24GB. 공유·변동적 — Ollama(Q4 GGUF ~5.7GB) + 리랭커를 여유 카드(주로 GPU1)에 두되 배치 전 `nvidia-smi`로 확인. 드라이버 535라 CUDA 대신 Vulkan로 GPU 사용(550+ 시 자동 CUDA) |
+| 에이전트 답변 | 운영 채팅(플래그 `agent_chat`)도 **서비스와 같은 모델 이름·같은 Ollama**(`RAG_AGENT_LLM`=`LLM_MODEL`, `RAG_AGENT_LLM_BASE=http://127.0.0.1:11436/v1`) — 이름이나 num_ctx가 다르면 Ollama가 모델을 다시 올린다(23~26초). 옛 전용 Ollama 11438·별칭 `kei-qwen35-agent`는 2026-12-16 퇴역 — [docs/74](74-에이전트-답변.md) |
+| GPU | 2×Quadro RTX 6000 24GB. 공유·변동적 — Qwen4 가중치 약 20GB가 두 장에 나뉘어 올라가고 n-gram 표(`per_layer_token_embd`, 13.1GB)는 CPU 메모리에 자동으로 남는다. API(9001/9000/9003)의 임베딩·리랭커는 GPU 상주 — **API를 먼저, Qwen4를 마지막에** 올린다. 배치 전 `nvidia-smi`·`curl -s 127.0.0.1:11436/api/ps`로 확인 |
 
 > [!warning] 공유 GPU 운영 주의
 > GPU 2장은 다른 사용자와 공유되고 점유가 변동적이다. CLAUDE.md의 GPU 배치 줄은 시점에 따라 부정확할 수 있으므로, **모델 배치(Ollama·리랭커·재색인) 전 반드시 `nvidia-smi`로 빈 카드를 확인**한다. 점유·VRAM을 운영에서 모니터링한다.
@@ -317,7 +318,7 @@ flowchart TB
     subgraph CTRL["권장(감사용) — 통제형 RAG"]
         RAG2["04_rag_api.py<br/>MODEL_ID=kei-admin-rag"]
         CH2[("Chroma kei_regs")]
-        OL2["Ollama v0.31.1<br/>Qwen3.5-9B Q4_K_M"]
+        OL2["Ollama v0.40.22<br/>Qwen4-35B-A3B Q4_K_M"]
         RAG2 --> CH2
         RAG2 --> OL2
     end
@@ -329,8 +330,8 @@ flowchart TB
 - **간편(내장 RAG):** 볼트 마크다운을 'Knowledge'로 올리고 임베딩 엔진을 `nlpai-lab/KURE-v1`(대안 `BAAI/bge-m3`)로 지정한다. 청킹/출처 표기 통제가 약하다.
 - **권장(감사용):** [`../tools/04_rag_api.py`](../tools/04_rag_api.py)를 OpenAI 호환 모델로 등록한다. 이 서버가 제N조 검색 + 근거 주입 + `[규정명 제N조]` 출처 강제를 담당하고, Open WebUI는 UI/멀티유저/권한만 담당한다. 설계 이유는 [05 RAG 설계](05-rag-design.md)와 [ADR 0003](adr/0003-controlled-rag-api.md) 참조.
 
-> [!warning] 서빙은 격리 Ollama v0.31.1 + Q4 GGUF (Vulkan)
-> 답변 모델은 `Qwen3.5-9B` Q4_K_M GGUF(~5.7GB, apache-2.0, unsloth)를 격리 **Ollama v0.31.1**(PM2 `kei-ollama-v031`, ctx 8K)로 단일 카드에 올려 구동한다(vLLM 아님). NVIDIA 드라이버 535라 CUDA 대신 **Vulkan**로 GPU를 쓰며(550+ 업그레이드 시 자동 CUDA 전환), 동료가 운용하는 공유 Ollama(`11434`)와는 포트·프로세스를 완전히 분리한다. 임베딩(`KURE-v1`)·리랭커는 1장으로 충분하다(실측).
+> [!warning] 서빙은 Ollama v0.40.22 하나 + Q4 GGUF (CUDA)
+> 답변 모델은 `Qwen4-35B-A3B` Q4_K_M GGUF(MoE 35B·활성 3B, apache-2.0, lmstudio-community)를 **Ollama v0.40.22**(PM2 `kei-ollama-llm`, ctx 32K × 2슬롯)로 두 카드에 나눠 올려 구동한다(vLLM 아님, 2026-12-16~ — [docs/15 §10](15-LLM-교체-Qwen3.5.md)). 서비스·에이전트 답변이 같은 모델 이름·같은 러너를 쓰고, 동료가 운용하는 공유 Ollama(`11434`)와는 포트·프로세스를 완전히 분리한다. 예전 격리 v0.31.1(`kei-ollama-v031`, Qwen3.5-9B, Vulkan)은 퇴역.
 
 > [!warning] 가드레일은 통제형 경로에 산다
 > "근거에 없으면 '규정에서 확인되지 않습니다'", "[규정명 제N조] 출처 표기", "최종 판단은 원문과 담당 부서 확인 바랍니다." 같은 가드레일은 `04_rag_api.py`(권장 경로)가 강제한다. 내장 RAG 경로는 이 통제가 약하므로, 감사/정확성이 중요한 운영에서는 권장 경로를 쓴다.
@@ -345,7 +346,7 @@ flowchart TB
 # 운영은 PM2(§4.1). 아래는 단발 실행(tools/ 기준) — ⚠ 9000은 상시 테스트 API가 쓰므로 비어 있을 때만:
 cd /KEIAdminSuperv/tools
 VLLM_BASE=http://127.0.0.1:11436/v1 \
-  LLM_MODEL=hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M \
+  LLM_MODEL=hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M \
   .venv/bin/uvicorn 04_rag_api:app --host 127.0.0.1 --port 9000
 ```
 
@@ -430,9 +431,9 @@ flowchart LR
 | --- | --- | --- |
 | 1 | HWP/HWPX 변환 툴체인 설치 | [`../deploy/setup_ubuntu_hwp.sh`](../deploy/setup_ubuntu_hwp.sh) · [04 파이프라인](04-pipeline.md) |
 | 2 | 볼트 청킹·임베딩 → Chroma `kei_regs` 생성 | [`../tools/02_chunk_and_embed.py`](../tools/02_chunk_and_embed.py) |
-| 3 | 격리 Ollama v0.31.1 구동 확인 (`Qwen3.5-9B` Q4_K_M · `:11436/v1` · PM2 `kei-ollama-v031`) | §4.3 · [05 RAG 설계](05-rag-design.md) |
+| 3 | 답변 LLM Ollama v0.40.22 구동 확인 (`Qwen4-35B-A3B` Q4_K_M · `:11436/v1` · PM2 `kei-ollama-llm` · `curl -s 127.0.0.1:11436/api/ps`) — API를 먼저 띄운 뒤 | §4.3 · [05 RAG 설계](05-rag-design.md) |
 | 4 | `cd web && VAULT_DIR=… npm run build` → `web/out/` + `out/docdata/*.json` | §3 |
-| 5 | PM2 기동: `deploy/ecosystem.prod.config.js`(`kei-rag-api` `127.0.0.1:9001`, `/v1/*`+`/app/*` · `kei-guide` `0.0.0.0:3101`) — 필요 시 classic·test·agent-ollama 설정 | §4.1 · [`../deploy/ecosystem.prod.config.js`](../deploy/ecosystem.prod.config.js) |
+| 5 | PM2 기동: `deploy/ecosystem.prod.config.js`(`kei-rag-api` `127.0.0.1:9001`, `/v1/*`+`/app/*` · `kei-guide` `0.0.0.0:3101`) — 필요 시 classic·test 설정(답변 LLM은 `ecosystem.llm-ollama.config.js`) | §4.1 · [`../deploy/ecosystem.prod.config.js`](../deploy/ecosystem.prod.config.js) |
 | 6 | `pm2 save` + `pm2 startup`(부팅 자동시작 1회) | §4.1 |
 | 6b | LLM 의존성 설치(`sqlmodel`·`pyjwt`·`bcrypt`) · `init_db()`로 `tools/app.db` 생성 · `tools/.app_secret`(`0600`) 자동 생성 확인 · `APP_ADMINS`에 운영자 계정 설정(fail-closed) | §4 · §4.1.1 · [`../tools/requirements.txt`](../tools/requirements.txt) |
 | 6c | 테스트 병행: `/KEIAdminSuperv`(dev) + `deploy/ecosystem.test.config.js`(API `9000`, 웹 `3102`는 필요할 때만) | §4.1 · [`../deploy/README.md`](../deploy/README.md) |
@@ -451,4 +452,4 @@ flowchart LR
 관련: [02 아키텍처](02-architecture.md) · [04 파이프라인](04-pipeline.md) · [10 운영](10-operations.md) · [ADR 0003 통제형 RAG API](adr/0003-controlled-rag-api.md) · [ADR 0004 Quartz 그래프 사이트](adr/0004-quartz-graph-site.md) · [ADR 0005 온프레미스 Zero Trust](adr/0005-on-prem-zero-trust.md)
 루트: [../README.md](../README.md) · [../CLAUDE.md](../CLAUDE.md) · [../WORKPLAN.md](../WORKPLAN.md)
 
-최종 수정: 2026-12-14 (서버 역할 교체(docs/60 §6·§7)·deploy/ 설정 파일·data05 검색(docs/75 §16)·에이전트 Ollama(docs/74)·회색 디자인(docs/76) 반영) · 이전: 2026-07-16 (KRDS 전환(TDS 제거, docs/37)·서버 로그인 게이트+nginx 단독 서빙 금지(docs/44)·통합 랜딩(docs/47)·서식찾기/캘린더/여정/결재선/허브 라우트·별지 트랙 산출물 커밋 금지(docs/50) 반영)
+최종 수정: 2026-12-16 (답변 LLM Qwen4-35B-A3B · Ollama `kei-ollama-llm` 하나로 통합(docs/15 §10)) · 이전: 2026-12-14 (서버 역할 교체(docs/60 §6·§7)·deploy/ 설정 파일·data05 검색(docs/75 §16)·에이전트 Ollama(docs/74)·회색 디자인(docs/76) 반영) · 이전: 2026-07-16 (KRDS 전환(TDS 제거, docs/37)·서버 로그인 게이트+nginx 단독 서빙 금지(docs/44)·통합 랜딩(docs/47)·서식찾기/캘린더/여정/결재선/허브 라우트·별지 트랙 산출물 커밋 금지(docs/50) 반영)
