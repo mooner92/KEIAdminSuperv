@@ -22,10 +22,10 @@ export default function HorongTile({ className }: { className?: string }) {
     const t0 = performance.now();
     let last = -1e9;
     // 셰이더는 GPU가 뒤에서 컴파일한다(docs/76 §10) — 끝날 때까지 프레임마다 다시 시도.
-    // 불꽃 흔들림은 30fps로 충분(GPU 일 절반). 동작 줄이기·CPU 렌더(soft)면 첫 장만 그리고 멈춘다
+    // 불꽃 흔들림은 30fps로 충분(GPU 일 절반). 동작 줄이기면 첫 장만 그리고 멈춘다(그래픽 가속이 없으면 처음부터 로고 — docs/76 §13)
     const frame = (now: number) => {
       if (g.status === "dead") { showFallback(); return; }
-      const still = reduced || g.soft;
+      const still = reduced;
       let drew = false;
       if (vis && now - last >= 31) {
         g.size();

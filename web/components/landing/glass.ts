@@ -304,14 +304,49 @@ export type GlassRenderer = {
   H: number;
   /** 해상도 배율(0~1) — 느린 그래픽에서 부르는 쪽이 낮춘다. 바꾼 뒤 다음 size()부터 적용 */
   scale: number;
-  /** GPU 가속 없이 CPU로 그리는 WebGL(SwiftShader·llvmpipe·WARP) — 부르는 쪽은 움직임을 멈추고 한 장만 그린다 */
-  soft: boolean;
   /** 캔버스 CSS 크기에 맞춰 버퍼를 맞춘다(바뀌면 true) */
   size: () => boolean;
   /** 그렸으면 true. 아직 컴파일 중이면 아무것도 안 하고 false(다음 프레임에 다시 부르면 된다) */
   draw: (s: Scene) => boolean;
   dispose: () => void;
 };
+
+/** 유리 그림을 쉬는 브라우저 기억(docs/76 §13). 그래픽 가속이 없는 PC는 셰이더를 CPU로 번역하느라 화면 전체가
+ *  수 초(사무용 PC에서 10초 가까이) 멈췄고, 새로고침마다 되풀이됐다. 가속이 없거나, 준비하는 동안 화면이 1초 넘게
+ *  멈춘 적이 있으면 7일 동안 처음부터 WebGL을 만들지 않는다(부르는 쪽이 CSS 그림·로고로 대신 — status "dead"). */
+const OFF_KEY = "horong.glass.off";
+const OFF_MS = 7 * 24 * 3600 * 1000;
+const STALL_MS = 1000;
+let offMemo: boolean | null = null;
+export function glassOff(): boolean {
+  if (offMemo === null) {
+    try { offMemo = Number(localStorage.getItem(OFF_KEY) || 0) > Date.now(); } catch { offMemo = false; }
+  }
+  return offMemo;
+}
+function rememberGlassOff() {
+  offMemo = true;
+  try { localStorage.setItem(OFF_KEY, String(Date.now() + OFF_MS)); } catch { /* 저장 못 하면 이번 방문만 */ }
+}
+/** 셰이더 준비 중인 렌더러 수 — 하나라도 있으면 화면 멈춤을 잰다(한 페이지에 감시 하나, 최대 10초) */
+let pendingCount = 0;
+let watching = false;
+function watchStall() {
+  if (watching) return;
+  watching = true;
+  let prev = 0;
+  const stopAt = performance.now() + 10_000;
+  // 탭이 숨으면 프레임이 멈추는 게 정상 — 돌아온 첫 프레임을 멈춤으로 세지 않는다
+  const reset = () => { prev = 0; };
+  document.addEventListener("visibilitychange", reset);
+  const tick = (t: number) => {
+    if (prev && !document.hidden && t - prev > STALL_MS) rememberGlassOff();
+    prev = document.hidden ? 0 : t;
+    if (pendingCount > 0 && t < stopAt) requestAnimationFrame(tick);
+    else { watching = false; document.removeEventListener("visibilitychange", reset); }
+  };
+  requestAnimationFrame(tick);
+}
 
 const UNIFORMS = ["uRes", "uDpr", "uTime", "uBg0", "uBg1", "uBg2", "uBg3", "uStops", "uTint", "uC", "uN", "uBox", "uBoxP", "uL", "uLS", "uNL", "uFlame"] as const;
 type ParallelCompile = { COMPLETION_STATUS_KHR: number };
@@ -323,7 +358,7 @@ type ParallelCompile = { COMPLETION_STATUS_KHR: number };
 export function createGlass(canvas: HTMLCanvasElement, maxDpr = 1.5): GlassRenderer {
   let dpr = 1;
   const o: GlassRenderer = {
-    status: "pending", W: 1, H: 1, scale: 1, soft: false,
+    status: "pending", W: 1, H: 1, scale: 1,
     size() {
       const r = canvas.getBoundingClientRect();
       dpr = Math.min(window.devicePixelRatio || 1, maxDpr) * o.scale;
@@ -338,15 +373,20 @@ export function createGlass(canvas: HTMLCanvasElement, maxDpr = 1.5): GlassRende
   };
   // 버퍼 크기는 컴파일을 맡기기 **전에** 맞춘다 — 컴파일 중에 canvas.width를 바꾸면 GPU가 컴파일을 끝낼 때까지
   // 메인 스레드가 기다려, 뒤로 돌린 보람이 없다(docs/76 §10)
+  if (glassOff()) { o.status = "dead"; return o; }
   o.size();
-  const gl = canvas.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power" });
-  if (!gl) { o.status = "dead"; return o; }
+  // failIfMajorPerformanceCaveat: 그래픽 가속이 없으면(SwiftShader·WARP 등) 브라우저가 문맥을 주지 않는다 → 셰이더 번역 자체를 안 한다
+  const gl = canvas.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true });
+  if (!gl) { rememberGlassOff(); o.status = "dead"; return o; }
   try {
+    // 위 옵션을 무시하는 브라우저 대비 — 이름으로 한 번 더 거른다
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
-    o.soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+    if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)) {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      rememberGlassOff(); o.status = "dead"; return o;
+    }
   } catch { /* 모르면 GPU로 본다 */ }
-  if (o.soft) { o.scale = 0.5; o.size(); }
   const par = gl.getExtension("KHR_parallel_shader_compile") as ParallelCompile | null;
   const shader = (type: number, src: string) => {
     const sh = gl.createShader(type)!;
@@ -361,6 +401,10 @@ export function createGlass(canvas: HTMLCanvasElement, maxDpr = 1.5): GlassRende
   gl.bindAttribLocation(pr, 0, "a");
   gl.linkProgram(pr);
   canvas.style.opacity = "0";
+  pendingCount++;
+  watchStall();
+  let counted = true;
+  const settle = () => { if (counted) { counted = false; pendingCount--; } };
   let buf: WebGLBuffer | null = null;
   let U = {} as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
   const C = new Float32Array(MAXC * 4), L = new Float32Array(MAXL * 4), LS = new Float32Array(MAXL);
@@ -369,6 +413,7 @@ export function createGlass(canvas: HTMLCanvasElement, maxDpr = 1.5): GlassRende
   const ready = (): boolean => {
     if (o.status !== "pending") return o.status === "ok";
     if (par && !gl.getProgramParameter(pr, par.COMPLETION_STATUS_KHR)) return false;
+    settle();
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { o.status = "dead"; canvas.style.opacity = ""; return false; }
     gl.useProgram(pr);
     buf = gl.createBuffer();
@@ -403,6 +448,7 @@ export function createGlass(canvas: HTMLCanvasElement, maxDpr = 1.5): GlassRende
     return true;
   };
   o.dispose = () => {
+    settle();
     if (buf) gl.deleteBuffer(buf);
     gl.deleteProgram(pr); gl.deleteShader(vs); gl.deleteShader(fs);
     gl.getExtension("WEBGL_lose_context")?.loseContext();

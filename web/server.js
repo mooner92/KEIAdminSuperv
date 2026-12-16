@@ -19,6 +19,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const zlib = require("zlib");
 
 const ROOT = path.join(__dirname, "out");
 const HOST = process.env.HOST || "0.0.0.0";
@@ -198,18 +199,60 @@ function send(res, status, body, headers = {}) {
   res.end(body);
 }
 
-function serveFile(res, filePath, status = 200) {
-  fs.readFile(filePath, (err, data) => {
-    if (err) {
+// 새로고침 비용 줄이기(docs/76 §13): ① 검증값(ETag·Last-Modified)을 붙여, 바뀌지 않은 파일은 304(본문 없음)로
+// 끝낸다 — 예전엔 no-cache인데 검증값이 없어 글꼴·색인 JSON을 새로고침마다 통째로 다시 보냈다.
+// ② 글자 파일(HTML·JS·CSS·JSON…)은 gzip으로 줄여 보낸다. 큰 파일은 압축본을 메모리에 둔다(파일이 바뀌면 다시 만든다).
+const COMPRESSIBLE = new Set([".html", ".js", ".mjs", ".css", ".json", ".map", ".svg", ".txt", ".xml", ".webmanifest"]);
+const GZ_CACHE_MIN = 64 * 1024;
+const GZ_CACHE_MAX_ENTRIES = 512;
+const gzCache = new Map(); // filePath → { tag, gz }
+
+function gzipFor(filePath, tag, data, cb) {
+  const hit = gzCache.get(filePath);
+  if (hit && hit.tag === tag) return cb(hit.gz);
+  zlib.gzip(data, { level: 6 }, (err, gz) => {
+    if (err) return cb(null);
+    if (data.length >= GZ_CACHE_MIN) {
+      if (gzCache.size >= GZ_CACHE_MAX_ENTRIES) gzCache.delete(gzCache.keys().next().value);
+      gzCache.set(filePath, { tag, gz });
+    }
+    cb(gz);
+  });
+}
+
+function serveFile(req, res, filePath, status = 200) {
+  fs.stat(filePath, (statErr, st) => {
+    if (statErr || !st.isFile()) {
       send(res, 500, "Internal Server Error", { "Content-Type": "text/plain" });
       return;
     }
-    const type = MIME[path.extname(filePath).toLowerCase()] || "application/octet-stream";
+    const ext = path.extname(filePath).toLowerCase();
+    const type = MIME[ext] || "application/octet-stream";
     // 해시 붙은 _next 자산은 영구 캐시(immutable), 나머지(HTML·docdata)는 항상 재검증
-    // → 배포 후 새로고침하면 항상 최신을 받음(stale HTML 방지).
+    // → 배포 후 새로고침하면 항상 최신을 받음(stale HTML 방지). 재검증은 ETag로 싸게(304).
     const immutable = filePath.includes(`${path.sep}_next${path.sep}`);
     const cache = immutable ? "public, max-age=31536000, immutable" : "no-cache";
-    send(res, status, data, { "Content-Type": type, "Cache-Control": cache });
+    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    const headers = { "Content-Type": type, "Cache-Control": cache, ETag: etag, "Last-Modified": st.mtime.toUTCString() };
+    const inm = req.headers["if-none-match"];
+    if (status === 200 && inm && inm.split(",").some((t) => t.trim() === etag)) {
+      send(res, 304, null, { "Cache-Control": cache, ETag: etag, "Last-Modified": headers["Last-Modified"] });
+      return;
+    }
+    fs.readFile(filePath, (err, data) => {
+      if (err) {
+        send(res, 500, "Internal Server Error", { "Content-Type": "text/plain" });
+        return;
+      }
+      if (!COMPRESSIBLE.has(ext) || data.length < 1024) return send(res, status, data, headers);
+      headers.Vary = "Accept-Encoding";
+      if (!/\bgzip\b/.test(req.headers["accept-encoding"] || "")) return send(res, status, data, headers);
+      gzipFor(filePath, etag, data, (gz) => {
+        if (!gz) return send(res, status, data, headers);
+        headers["Content-Encoding"] = "gzip";
+        send(res, status, gz, headers);
+      });
+    });
   });
 }
 
@@ -297,14 +340,14 @@ const server = http.createServer((req, res) => {
   if (safe.startsWith("forms-pdf" + path.sep) || safe.startsWith(path.join("/", "forms-pdf"))) {
     const live = path.join(__dirname, "public", safe.replace(/^[/\\]+/, ""));
     if (fs.existsSync(live) && fs.statSync(live).isFile()) {
-      return serveFile(res, live);
+      return serveFile(req, res, live);
     }
   }
   // 품질 게시판 데이터(docs/58) — 매일 daily_publish가 web/public/quality를 갱신 → 재빌드 없이 서빙.
   if (safe.startsWith("quality" + path.sep) || safe.startsWith(path.join("/", "quality"))) {
     const live = path.join(__dirname, "public", safe.replace(/^[/\\]+/, ""));
     if (fs.existsSync(live) && fs.statSync(live).isFile()) {
-      return serveFile(res, live);
+      return serveFile(req, res, live);
     }
   }
   // 실험실 에셋(specs/09) — 코드 그래프 게시본. graphify-refresh --publish가 갱신하는
@@ -315,7 +358,7 @@ const server = http.createServer((req, res) => {
     const live = path.join(__dirname, safe.replace(/^[/\\]+/, ""));
     // 이중 탈출 방지 — 정규화는 위에서 끝났지만 이 분기만의 루트 확인을 한 번 더.
     if (live.startsWith(base + path.sep) && fs.existsSync(live) && fs.statSync(live).isFile()) {
-      return serveFile(res, live);
+      return serveFile(req, res, live);
     }
     return notFound(res);
   }
@@ -325,7 +368,7 @@ const server = http.createServer((req, res) => {
 
   fs.stat(target, (err, stat) => {
     if (err || !stat.isFile()) return notFound(res);
-    serveFile(res, target);
+    serveFile(req, res, target);
   });
 });
 
