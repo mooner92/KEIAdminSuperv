@@ -1,20 +1,20 @@
-# 15. LLM 교체 — Qwen2.5-14B → Qwen3-14B → Qwen3.5-9B (2026-07)
+# 15. LLM 교체 — Qwen2.5-14B → Qwen3-14B → Qwen3.5-9B (2026-07) → Qwen4-35B-A3B (2026-12)
 
 > 생성 LLM을 두 단계에 걸쳐 교체한 기록과 근거. **왜 바꿨는지(테스트 결과), 무엇이 위험했는지(트러블슈팅),
 > 어떻게 완화했는지, 어떻게 되돌리는지**를 남긴다. 평가 상세 데이터는 `eval/reports/`(gitignore, 로컬 전용).
 
-> **2026-12-14 현재**: 모델은 그대로 Qwen3.5-9B Q4_K_M. 운영 채팅은 같은 GGUF의 32K 별칭을 쓰는 에이전트 경로([docs/74](74-에이전트-답변.md)), 포트 역할은 2026-10-08에 바뀜(3101 운영 — [docs/60 §6](60-브랜치-커밋-버전-규칙.md)), GPU 드라이버는 595(실측). §0 '적용 범위'·드라이버 550+ 메모는 2026-07 당시.
+> **2026-12-16 현재**: 답변 모델은 **Qwen4-35B-A3B**(Q4_K_M, Ollama v0.40.22 `kei-ollama-llm` 127.0.0.1:11436) — 서비스·에이전트가 같은 러너를 쓴다. 교체 기록·A/B·함정·롤백은 **§10**. 아래 §0~§9는 Qwen3.5 교체 당시 기록이다.
 
 ## 0. 최종 상태 (TL;DR)
 
 | 항목 | 값 |
 |---|---|
-| 생성 모델 | **Qwen3.5-9B** (`hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M`, apache-2.0) |
-| 서빙 | **격리 Ollama v0.31.1** (PM2 `kei-ollama-v031`, 127.0.0.1:**11436**, 컨텍스트 8K 제한) |
+| 생성 모델 | **Qwen4-35B-A3B** (`hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`, apache-2.0) — 2026-12-16부터(§10). 그전 Qwen3.5-9B |
+| 서빙 | **Ollama v0.40.22** (PM2 `kei-ollama-llm`, 127.0.0.1:**11436**, 컨텍스트 32K × 2슬롯, CUDA) — 서비스·에이전트 공용. 그전 v0.31.1 `kei-ollama-v031`(8K) + `kei-ollama-agent`(11438, 32K) |
 | 적용 범위 | 프로덕션(3100/9000) + 개발(3101/9001) 동시 |
-| 사고(thinking) 제어 | `reasoning_effort:"none"` + `think:false` 병행(rag_core 자동, 모델명 감지 — §4-9) |
-| 알려진 결함 완화 | 숫자·조문 공백삽입 → 결정적 후처리 정규화(`_tighten_spacing`) |
-| 롤백 | §7 (설정 2줄 + 재기동, 5분 이내) |
+| 사고(thinking) 제어 | `reasoning_effort:"none"` + `think:false` 병행(rag_core 자동, 모델명 감지 — §4-9 · qwen4는 §10.4) |
+| 알려진 결함 완화 | 숫자·조문 공백삽입 → 결정적 후처리 정규화(`_tighten_spacing`, **Qwen3.5 전용** — Qwen4에는 켜지지 않는다) |
+| 롤백 | Qwen4 → Qwen3.5: §10.6 · 그 이전 단계: §7 |
 
 ## 1. 배경 — 왜 교체를 검토했나
 
@@ -152,3 +152,80 @@ uncensored 후학습이 거부 게이트를 약화시킨다는 사전 우려가 
 홍보 벤치(+34 MMLU)는 영어 범용 지표로 우리 한국어 규정 RAG에 전이되지 않음도 확인.
 교훈: **벤치 화제성 ≠ 도메인 성능 — 교체 검토는 반드시 이 A/B 하네스로**(재사용:
 `LLM_MODEL=<후보> python eval/ab_model_test.py --tag <이름>` → `--grade`).
+
+## 10. Qwen4-35B-A3B로 교체 (2026-12-16 — 사용자 지시)
+
+사용자: 「Qwen4-35B-A3B 나오면 이거 띄울 수 있는지 계산해봐 나머지 다 내려도 돼. 호롱 답변 모델도 이거로 바꿔버리자」 ·
+「(임베딩·리랭커는) 둘 다 띄워놓고 qwen 3.5 끄고 4로 대체 진행하자」 · 「Tincase의 병합로직도 … 4로 옮기면 되지」.
+
+### 10.1 무엇이 바뀌었나
+
+| 항목 | 전 | 후 |
+|---|---|---|
+| 모델 | Qwen3.5-9B Q4_K_M (dense 9B) | **Qwen4-35B-A3B Q4_K_M** (MoE 35B·활성 3B + n-gram 표 20B, 40층 = DeltaNet 30 + 희소 어텐션 10) |
+| 서빙 | Ollama v0.31.1 · Vulkan(드라이버 535 시절) | **Ollama v0.40.22 · CUDA**(드라이버 595, compute 7.5 — `/home/mhchoi/ollama-0.40.22`, 공식 tar.zst sha256 대조) |
+| 인스턴스 | 서비스 `kei-ollama-v031`(11436, 8K) + 에이전트 `kei-ollama-agent`(11438, 32K 별칭 `kei-qwen35-agent`) | **`kei-ollama-llm` 하나**(11436, 32K × 2슬롯) — 서비스·에이전트가 **같은 이름·같은 러너** |
+| 설정 | `deploy/ecosystem.agent-ollama.config.js`(퇴역 표시, 롤백용) | `deploy/ecosystem.llm-ollama.config.js` |
+| 모델 폴더 | `/home/mhchoi/.ollama-test/models`(그대로 둠 — 롤백용) | `/home/mhchoi/.ollama-q4/models`(Qwen4만 — 옛 이름 요청은 404로 바로 실패) |
+| Tincase 병합 | `tincase-ollama`(11437, Qwen3.5) | **그대로 — 목요일 16:30 이후 옮긴다**(아래 10.5) |
+
+### 10.2 GPU 배치 (Quadro RTX 6000 24GB ×2, 2026-12-16 실측)
+
+- 가중치는 **층 42/42 전부 GPU**(약 20.2GB, 그 순간 남은 자리에 맞춰 두 장에 나뉨). **n-gram 표(`per_layer_token_embd`, 13.1GB)는
+  llama.cpp가 CPU 메모리(mmap, prefetch)에 둔다** — 토큰마다 표에서 읽기만 하는 조회라 속도 영향이 없다. 그래서 계산 전체가 GPU에서 돈다.
+- KV 32K × 2슬롯 = 1.28GB(어텐션 10층만) + 0.32GB(인덱서) + 재귀 상태 0.13GB. 슬롯을 늘려도 싸다.
+- 적재 23~26초. **맨 처음 한 번**은 첫 생성이 91초 걸렸다(그 뒤 다시 올려도 재현 안 됨 — CUDA 커널 캐시·n-gram 표 페이지 캐시로 추정).
+- **순서: API(임베딩·리랭커)와 Tincase 모델을 먼저, Qwen4를 마지막에.** 적재 순간 남은 자리에 맞춰 나뉘므로 Qwen4가 먼저 올라가면
+  나중에 뜨는 API가 GPU 자리를 못 얻는다. 교체 후 합계 약 43GB / 48GB(Qwen4 ≈ 22 + API 세 벌 임베딩·리랭커 ≈ 15 + Tincase Qwen3.5 5.5).
+
+### 10.3 A/B (`eval/ab_model_test.py`, 같은 검색·프롬프트, 모델만 스왑)
+
+검색은 운영과 같은 data05(kurev2, 리랭커 on, 통합 지식 off). 골든 100문(seed 42) + 거부형 30문(1,111개 중 seed 42 표본 —
+이번에 `--refuse-n` 추가). 채점자 LLM은 양쪽 모두 Qwen4(운영 Qwen3.5 서버에 채점 200건을 몰지 않으려고).
+채점자와 무관한 지표(골든 토큰 보존·과잉거부·거부 성공)도 같은 방향이다.
+
+| 지표 | Qwen3.5-9B(전) | Qwen4-35B-A3B(후) |
+|---|---|---|
+| 골든 100문 정답 | 49 | **55** |
+| 부분 / 오답 | 6 / 45 | 2 / **43** |
+| 골든 토큰 보존(채점자 무관) | 46% | **52%** |
+| 과잉거부(정상 질문 거부) | 19 | 19 |
+| 거부형 30문 거부 | 27 | **29** |
+| 지연 중앙값 | 7.6초 | **5.6초** |
+
+거부형인데 Qwen4가 답한 1건(「탕비실 냉장고·커피메이커 구매 절차」)은 「물품 구매·관리 등에 관한 지침」 제4조에 근거가 있는 질문이라
+문항 분류가 맞지 않는 경우다 — 지어낸 답이 아니다(Qwen3.5도 답했다). 도구 호출(에이전트 경로): `/v1` tools로 `article(여비규정, 제10조)`를
+1.0초에 정확히 부르고, 도구 결과를 받아 0.5초에 인용 답변.
+
+### 10.4 함정
+
+1. **사고가 켜진 채 답할 뻔했다.** `NO_THINK` 자동 판정이 모델명의 `qwen3`만 봤다 — Qwen4는 기본이 사고 on(`reasoning_effort=high`)이다.
+   A/B 첫 실행 로그의 `NO_THINK=False`로 발견. `qwen4`도 자동 on + `THINK_PARAM`(요청 파라미터로 끄는 세대) — 회귀 시험 `tools/test_llm_model_flags.py`.
+   사고를 켜면 같은 질문이 91초(사고 256자) vs 끄면 1.4초.
+2. **`num_ctx`가 다르면 모델을 다시 올린다.** 같은 모델이라도 요청의 `num_ctx`가 올라와 있는 값과 다르면 Ollama가 내리고 다시 올린다 —
+   32768 ↔ 8192 번갈아 **매번 23~26초**(실측). GPU에 두 벌 올릴 자리가 없으니 **모든 호출이 같은 이름·같은 num_ctx**여야 한다.
+   호롱은 num_ctx를 보내지 않는다(서버 기본 32K). Tincase는 8192를 박아 보내서 코드 수정이 필요하다(Tincase HM-62, 10.5).
+3. **Ollama 공식 저장소는 사내망에서 받을 수 없다.** `registry.ollama.ai`의 목록은 오지만 실제 파일이 있는 Cloudflare R2(`*.r2.cloudflarestorage.com`)
+   연결이 끊긴다(connection reset). Hugging Face판을 받았다 — unsloth·ggml-org판은 여러 파일로 나뉘어 있어 Ollama가 받지 못하므로
+   **한 파일짜리 `lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`(33.6GiB)**. 대화 형식은 GGUF 안의 Jinja 템플릿을 그대로 쓴다.
+4. **공백결함 정규화는 Qwen3.5 전용으로 남긴다** — Qwen4 답 130개를 정규식으로 점검(`제 N 조`·숫자 사이·숫자와 단위·쉼표 뒤 공백): 결함 0건(잡힌 2건은 별표 번호 뒤 띄어쓰기·전화번호 나열 — 오탐).
+
+### 10.5 Tincase는 목요일 16:30 이후
+
+Tincase 배포 금지 시간(OPS-16: 마감 전날 11:30 ~ 마감 +2시간 30분 — 이번 주 수 11:30 ~ 목 16:30)이라 교체 당일 밤에는 건드리지 않았다.
+Tincase의 형식 강제(`format` JSON 스키마) 호출은 코드 수정 없이 Qwen4에서 사고 0자·유효 JSON(실측)이지만, `num_ctx: 8192`가 박혀 있어
+공용 서버(32K)와 번갈아 다시 올린다(10.4-2). 준비: Tincase 저장소 `feat/qwen4-merge` — HM-62 `MERGE_MODEL_NUM_CTX`(기본 8192, 동작 불변).
+옮길 때: 공용 Ollama를 `0.0.0.0:11437`(Tincase가 부르는 포트 · 방화벽 규칙이 이미 있다)로 옮기고 `tincase-ollama`를 내리고, 호롱 설정의 11436을 11437로,
+Tincase compose의 `MERGE_MODEL`·`MERGE_MODEL_NUM_CTX=32768`을 바꿔 배포한다.
+
+### 10.6 롤백 (Qwen4 → Qwen3.5, 약 5분)
+
+```bash
+pm2 delete kei-ollama-llm
+OLLAMA_HOST=127.0.0.1:11436 OLLAMA_MODELS=/home/mhchoi/.ollama-test/models OLLAMA_CONTEXT_LENGTH=8192 \
+  LD_LIBRARY_PATH=/home/mhchoi/ollama-latest/lib/ollama \
+  pm2 start /home/mhchoi/ollama-latest/bin/ollama --name kei-ollama-v031 -- serve
+pm2 start deploy/ecosystem.agent-ollama.config.js                     # 에이전트 전용 11438
+git revert <이 교체 커밋>                                               # LLM_MODEL·RAG_AGENT_LLM(_BASE) 되돌림
+pm2 restart deploy/ecosystem.prod.config.js --only kei-rag-api --update-env
+```
