@@ -34,7 +34,7 @@ ok((await scopeChip("규정번호").getAttribute("aria-pressed")) === "false", "
 async function count(term) {
   await searchInput.fill(term);
   await p.waitForTimeout(700);
-  const t = await p.locator('[class*="count"]').first().textContent();
+  const t = await p.locator('[class*="PagedList_count"]').first().textContent(); // ⚠ '[class*=count]'는 AccountMenu도 잡는다
   const m = (t || "").match(/(\d+)건/);
   return m ? parseInt(m[1]) : -1;
 }

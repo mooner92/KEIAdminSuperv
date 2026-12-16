@@ -226,23 +226,23 @@ export default function Landing({
         if (!e.g) {
           if (made || !e.near) continue;
           e.g = createGlass(e.el, e.maxDpr);
-          if (!e.g.soft) e.g.scale = scale;
+          e.g.scale = scale;
           made = true;
         }
         if (e.g.status === "dead") { e.dead = true; e.el.classList.add(styles.nogl); continue; }
         if (!e.vis) continue;
         const resized = e.g.size();
-        // 불꽃·구슬의 잔움직임은 30fps면 충분 — 스크롤·크기 변화(dirty)는 바로 그린다. CPU 렌더면 움직이지 않는다
-        const tick = e.live && !reduced && !e.g.soft && now - e.last >= 31;
+        // 불꽃·구슬의 잔움직임은 30fps면 충분 — 스크롤·크기 변화(dirty)는 바로 그린다(그래픽 가속이 없으면 처음부터 CSS 그림 — docs/76 §13)
+        const tick = e.live && !reduced && now - e.last >= 31;
         if (!resized && !e.dirty && !tick) continue;
-        if (e.g.draw(e.fn(e.g.W, e.g.H, e.g.soft ? 0 : t))) { e.dirty = false; e.last = now; liveDrawn ||= tick; }
+        if (e.g.draw(e.fn(e.g.W, e.g.H, t))) { e.dirty = false; e.last = now; liveDrawn ||= tick; }
       }
       if (liveDrawn && prev && !document.hidden) {
         slow = now - prev > 34 ? slow + 1 : Math.max(0, slow - 2);
         if (slow > 45 && scale > 0.6) {
           scale = Math.max(0.6, scale - 0.2);
           slow = 0;
-          entries.forEach((e) => { if (e.g && !e.g.soft) { e.g.scale = scale; e.dirty = true; } });
+          entries.forEach((e) => { if (e.g) { e.g.scale = scale; e.dirty = true; } });
         }
       }
       prev = now;

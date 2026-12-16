@@ -41,6 +41,17 @@ type Filters = { section: Set<string>; category: Set<string>; reviewed: Set<stri
  * 문서 둘러보기 — 좌측 체크박스 필터(섹션·분류·검수상태) + 검색 + 결과 목록.
  * 행을 클릭하면 페이지 이동 없이 우측 Notion형 드로어로 본문을 연다.
  */
+/** 내용 색인은 페이지당 한 번만 받는다(동시에 여러 번 불려도 같은 약속을 돌려준다). 실패하면 이번 화면은 제목 검색만 — 다시 열면 다시 받는다 */
+let contentIndex: Promise<Record<string, string>> | null = null;
+function loadContentIndex(): Promise<Record<string, string>> {
+  if (!contentIndex) {
+    contentIndex = fetch("/search-index.json")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .catch(() => { contentIndex = null; return {}; });
+  }
+  return contentIndex;
+}
+
 export default function Explorer({ docs }: { docs: DocMeta[] }) {
   const contentSearchOn = useFlag("content_search");
   const upgrades = useFlag("explore_upgrades"); // v1 ⑬(S7): URL 딥링크 등
@@ -72,18 +83,18 @@ export default function Explorer({ docs }: { docs: DocMeta[] }) {
   const [scope, setScope] = useState<Set<string>>(() => new Set(["title", "content"]));
   // 실제 적용 범위: 플래그 off면 기존 동작(제목+번호+분류) 고정, on이면 사용자 선택(scope).
   const activeScope = contentSearchOn ? scope : OFF_SCOPE;
-  // 원문 내용 인덱스: '내용' 범위가 켜졌을 때만 1회 lazy-load(번들 비대화 방지).
+  // 원문 내용 인덱스(약 7.5MB): '내용' 범위가 켜져 있고 **검색어를 넣었을 때만** 받는다(docs/76 §13).
+  // 예전엔 화면을 열기만 해도 받았고, 새로고침 때 effect가 두 번 돌아 두 번 받기도 했다 → 모듈 한 곳에서 한 번만.
   const [index, setIndex] = useState<Record<string, string> | null>(null);
   const [indexLoading, setIndexLoading] = useState(false);
+  const wantIndex = contentSearchOn && scope.has("content") && q.trim() !== "";
   useEffect(() => {
-    if (!contentSearchOn || !scope.has("content") || index || indexLoading) return;
+    if (!wantIndex || index) return;
     setIndexLoading(true);
-    fetch("/search-index.json")
-      .then((r) => (r.ok ? r.json() : {}))
+    loadContentIndex()
       .then((j) => setIndex(j))
-      .catch(() => setIndex({}))
       .finally(() => setIndexLoading(false));
-  }, [contentSearchOn, scope, index, indexLoading]);
+  }, [wantIndex, index]);
 
   const toggleScope = (key: string) =>
     setScope((prev) => {
