@@ -167,7 +167,7 @@ uncensored 후학습이 거부 게이트를 약화시킨다는 사전 우려가 
 | 인스턴스 | 서비스 `kei-ollama-v031`(11436, 8K) + 에이전트 `kei-ollama-agent`(11438, 32K 별칭 `kei-qwen35-agent`) | **`kei-ollama-llm` 하나**(11436, 32K × 2슬롯) — 서비스·에이전트가 **같은 이름·같은 러너** |
 | 설정 | `deploy/ecosystem.agent-ollama.config.js`(퇴역 표시, 롤백용) | `deploy/ecosystem.llm-ollama.config.js` |
 | 모델 폴더 | `/home/mhchoi/.ollama-test/models`(그대로 둠 — 롤백용) | `/home/mhchoi/.ollama-q4/models`(Qwen4만 — 옛 이름 요청은 404로 바로 실패) |
-| Tincase 병합 | `tincase-ollama`(11437, Qwen3.5) | **그대로 — 목요일 16:30 이후 옮긴다**(아래 10.5) |
+| Tincase 병합 | `tincase-ollama`(11437, Qwen3.5) | 교체 당일은 그대로 — **2026-12-17 같은 서버로 옮김**(공용 서버를 0.0.0.0:11437로 · 아래 10.5·10.8) |
 
 ### 10.2 GPU 배치 (Quadro RTX 6000 24GB ×2, 2026-12-16 실측)
 
@@ -175,7 +175,7 @@ uncensored 후학습이 거부 게이트를 약화시킨다는 사전 우려가 
   llama.cpp가 CPU 메모리(mmap, prefetch)에 둔다** — 토큰마다 표에서 읽기만 하는 조회라 속도 영향이 없다. 그래서 계산 전체가 GPU에서 돈다.
 - KV 32K × 2슬롯 = 1.28GB(어텐션 10층만) + 0.32GB(인덱서) + 재귀 상태 0.13GB. 슬롯을 늘려도 싸다.
 - 적재 23~26초. **맨 처음 한 번**은 첫 생성이 91초 걸렸다(그 뒤 다시 올려도 재현 안 됨 — CUDA 커널 캐시·n-gram 표 페이지 캐시로 추정).
-- **순서: API(임베딩·리랭커)와 Tincase 모델을 먼저, Qwen4를 마지막에.** 적재 순간 남은 자리에 맞춰 나뉘므로 Qwen4가 먼저 올라가면
+- **순서: API(임베딩·리랭커)를 먼저(12-16엔 Tincase 모델도), Qwen4를 마지막에.** 적재 순간 남은 자리에 맞춰 나뉘므로 Qwen4가 먼저 올라가면
   나중에 뜨는 API가 GPU 자리를 못 얻는다. 교체 후 합계 약 43GB / 48GB(Qwen4 ≈ 22 + API 세 벌 임베딩·리랭커 ≈ 15 + Tincase Qwen3.5 5.5).
 
 ### 10.3 A/B (`eval/ab_model_test.py`, 같은 검색·프롬프트, 모델만 스왑)
@@ -210,13 +210,13 @@ uncensored 후학습이 거부 게이트를 약화시킨다는 사전 우려가 
    **한 파일짜리 `lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`(33.6GiB)**. 대화 형식은 GGUF 안의 Jinja 템플릿을 그대로 쓴다.
 4. **공백결함 정규화는 Qwen3.5 전용으로 남긴다** — Qwen4 답 130개를 정규식으로 점검(`제 N 조`·숫자 사이·숫자와 단위·쉼표 뒤 공백): 결함 0건(잡힌 2건은 별표 번호 뒤 띄어쓰기·전화번호 나열 — 오탐).
 
-### 10.5 Tincase는 목요일 16:30 이후
+### 10.5 Tincase 병합도 같은 서버로 (2026-12-17 — 기록은 10.8)
 
-Tincase 배포 금지 시간(OPS-16: 마감 전날 11:30 ~ 마감 +2시간 30분 — 이번 주 수 11:30 ~ 목 16:30)이라 교체 당일 밤에는 건드리지 않았다.
 Tincase의 형식 강제(`format` JSON 스키마) 호출은 코드 수정 없이 Qwen4에서 사고 0자·유효 JSON(실측)이지만, `num_ctx: 8192`가 박혀 있어
-공용 서버(32K)와 번갈아 다시 올린다(10.4-2). 준비: Tincase 저장소 `feat/qwen4-merge` — HM-62 `MERGE_MODEL_NUM_CTX`(기본 8192, 동작 불변).
-옮길 때: 공용 Ollama를 `0.0.0.0:11437`(Tincase가 부르는 포트 · 방화벽 규칙이 이미 있다)로 옮기고 `tincase-ollama`를 내리고, 호롱 설정의 11436을 11437로,
-Tincase compose의 `MERGE_MODEL`·`MERGE_MODEL_NUM_CTX=32768`을 바꿔 배포한다.
+공용 서버(32K)와 번갈아 다시 올린다(10.4-2). 그래서 Tincase v2.1.6(HM-62)에서 `MERGE_MODEL_NUM_CTX`를 두고 compose에 `32768`을 넣었다.
+Tincase 컨테이너는 `host.docker.internal:11437`을 부르고 방화벽은 그 포트만 도커 대역에 열어 두었으므로, 공용 서버를 **`0.0.0.0:11437`**로
+옮겼다(호롱은 루프백으로 부른다). **이 서버의 `OLLAMA_CONTEXT_LENGTH`를 바꾸면 Tincase compose의 `MERGE_MODEL_NUM_CTX`도 같이 바꾼다.**
+처음 계획은 Tincase 배포 금지 시간(OPS-16: 수 11:30 ~ 목 16:30)이 끝난 뒤였지만, 사용자 지시(「오늘 바로」)로 그날 마감 병합 전 오전에 했다.
 
 ### 10.6 운영 교체 기록 (2026-12-16 저녁)
 
@@ -240,12 +240,44 @@ Tincase compose의 `MERGE_MODEL`·`MERGE_MODEL_NUM_CTX=32768`을 바꿔 배포�
 
 ### 10.7 롤백 (Qwen4 → Qwen3.5, 약 5분)
 
+2026-12-17부터는 Tincase도 같은 서버라 **둘을 같이 되돌린다**. 옛 Qwen3.5 모델 파일은 `/home/mhchoi/.ollama-test/models`에 그대로 있다.
+
 ```bash
-pm2 delete kei-ollama-llm
+pm2 delete kei-ollama-llm                                            # 11437이 빈다
+# Tincase 전용(0.0.0.0:11437, 8K) — Tincase DEPLOY §9.1a
+OLLAMA_HOST=0.0.0.0:11437 OLLAMA_MODELS=/home/mhchoi/.ollama-test/models OLLAMA_CONTEXT_LENGTH=8192 \
+  pm2 start /home/mhchoi/ollama-latest/bin/ollama --name tincase-ollama -- serve
+# 호롱 서비스(127.0.0.1:11436, 8K) · 에이전트 전용(11438)
 OLLAMA_HOST=127.0.0.1:11436 OLLAMA_MODELS=/home/mhchoi/.ollama-test/models OLLAMA_CONTEXT_LENGTH=8192 \
   LD_LIBRARY_PATH=/home/mhchoi/ollama-latest/lib/ollama \
   pm2 start /home/mhchoi/ollama-latest/bin/ollama --name kei-ollama-v031 -- serve
-pm2 start deploy/ecosystem.agent-ollama.config.js                     # 에이전트 전용 11438
-git revert <이 교체 커밋>                                               # LLM_MODEL·RAG_AGENT_LLM(_BASE) 되돌림
+pm2 start deploy/ecosystem.agent-ollama.config.js
+git revert <교체 커밋들>                                              # LLM_MODEL·RAG_AGENT_LLM(_BASE)·포트 되돌림
 pm2 restart deploy/ecosystem.prod.config.js --only kei-rag-api --update-env
+# Tincase: 이미지를 v2.1.5로 — sudo docker tag repman:rollback repman:latest && bash scripts/deploy.sh prod --no-build --ignore-window
+#   (v2.1.6 이미지를 두고 compose만 Qwen3.5·8192로 바꿔도 된다 — HM-62의 기본값이 8192)
+# 그다음 미리보기 제외 절차로 pm2 save
 ```
+
+### 10.8 Tincase와 합치기 기록 (2026-12-17 오전)
+
+사용자 지시: 「오늘 바로 tincase 병합을 지금 qwen4에서 할 수 있도록 해줘. qwen 3.5 쓰는 작업 전체 다 qwen4로 옮길거야.」
+그날(목) Tincase 마감은 14:00 — 병합·데우기(13:50~) 전, 모델을 부르지 않는 오전에 했다. Tincase는 금지 시간 안이라 `--ignore-window`.
+
+| 시각 | 한 일 |
+|---|---|
+| 11:0x | 실제 Qwen4로 Tincase 병합 코드(중복 묶기·분류) 시험 — 12행 묶기 2.0초·분류 1.4초, 모델 재적재 없음 |
+| 11:1x | Tincase `feat/qwen4-merge` → main(v2.1.6) · 테스트 서버(11112) 새 판 |
+| 11:19:40 | `tincase-ollama` 정지 → `kei-ollama-llm`을 `0.0.0.0:11437`로 다시 만듦 — **호롱 멈춤 시작** |
+| 11:20:03 | Qwen4 적재 끝(14초) |
+| 11:20:17 | 운영 API(9001) 새 설정으로 재시작·health 정상 — **호롱 멈춤 끝(약 37초)**. 테스트 API·미리보기 API 재시작 |
+| 11:21 | Tincase 테스트 컨테이너 → 11437 호출 확인(형식 강제 JSON 0.6초, 재적재 없음) · 운영 DB 스냅샷(`predeploy-20261217-1121`) |
+| 11:21~29 | Tincase `deploy.sh prod --ignore-window` — 빌드 8분, 컨테이너 교체는 몇 초. health ok, 기동 데우기 0.3초 |
+| 11:30 | `tincase-ollama` `pm2 delete` → 미리보기 제외 절차로 `pm2 save`(백업 `~/.pm2/dump.pm2.bak-11437-20261217`) |
+
+확인:
+- 로그의 모델 적재는 11:19 한 번뿐 — 호롱 단발·에이전트, Tincase 데우기·형식 강제 호출을 번갈아 보내도 다시 올리지 않았다.
+- 테스트 API(9000): 단발 12.9초 · 에이전트 28.4초(도구 1회).
+- GPU: Tincase 전용 Qwen3.5(5.5GiB)가 빠져 GPU0 21.0GB · GPU1 17.1GB. Qwen4는 자리가 늘어 21.0GiB를 GPU에 올렸다(전날 19.6GiB).
+- 재부팅 점검 스크립트(`~/reboot-check.sh`, `~/reboot-20261209/check-after.sh`·`tincase-after.sh`)를 새 구성으로 고침(백업 `*.bak-20261217`).
+- **Qwen3.5를 부르는 곳은 이제 없다** — PM2 앱 전부·cron을 확인. 옛 모델 파일은 롤백용으로 남겨 둔다.
