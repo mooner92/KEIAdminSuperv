@@ -6,7 +6,7 @@
 When someone new to admin work asks "how do I handle this?", Horong finds and reads the internal regulations and answers with `[Regulation, Article N]` citations.
 
 [![Deploy](https://img.shields.io/badge/deploy-on--premise_100%25-3a3b3e)](#security--internal-only)
-[![LLM](https://img.shields.io/badge/LLM-Qwen3.5--9B_GGUF-3a3b3e)](#tech-stack)
+[![LLM](https://img.shields.io/badge/LLM-Qwen4--35B--A3B_GGUF-3a3b3e)](#tech-stack)
 [![Search](https://img.shields.io/badge/search-in--house_data05_knowledge_server-3a3b3e)](#tech-stack)
 [![Web](https://img.shields.io/badge/web-Next.js_14-17181a)](#2-web-app-web)
 [![Version](https://img.shields.io/badge/live-v1.16.0-17181a)](docs/60-브랜치-커밋-버전-규칙.md)
@@ -76,7 +76,7 @@ flowchart LR
     U["Employee browser"] --> S["web/server.js<br/>login gate · static screens"]
     S -->|"/api/rag · /api/app"| A["RAG API<br/>tools/04_rag_api.py"]
     A --> AG["Agent harness<br/>search → check → read source → answer → verify"]
-    AG --> L["Qwen3.5-9B<br/>in-house Ollama"]
+    AG --> L["Qwen4-35B-A3B<br/>in-house Ollama"]
     A --> K["In-house data05 knowledge server<br/>regulation & guide search (REST)"]
     A -.->|"on failure"| C[("Chroma index<br/>KURE-v1 + reranker")]
     A --> G["Trust gates<br/>numbers · tables · deleted articles · scope"]
@@ -95,7 +95,7 @@ flowchart LR
 | --- | --- |
 | Live | 🟢 v1.16.0 · web on 3101 (new gray screens) + 3100 (previous screens, same data) · one live API |
 | Search | Regulation & guide source search on the in-house data05 knowledge server + local reranker. The integrated knowledge layer (summary cards, past-practice from records) is being trialled on the preview server |
-| Answers | Agent path (working steps shown, then folded) · Qwen3.5-9B GGUF · all on in-house GPUs |
+| Answers | Agent path (working steps shown, then folded) · Qwen4-35B-A3B GGUF · all on in-house GPUs |
 | Documents | 599 — 111 regulations · 76 research-admin guides · 307 terms · 68 internal-system docs · 15 external-affairs docs · 22 national statutes (reference) · 16 one-page journeys (corpus as of 2026-06-19) |
 | Design | White · gray · black palette + Paperlogy typeface · glass scenes on the landing page ([docs/76](docs/76-소개-청록유리.md)) |
 | Review | ⏳ Human review is the largest open item — only people change review states |
@@ -108,7 +108,7 @@ Version history: [docs/60 §3](docs/60-브랜치-커밋-버전-규칙.md). Progr
 
 > [!warning] Prerequisites
 > - Source regulations (`.hwp`/`.hwpx`) and the vault — the vault is internal and not in this repo. See [vault-example/](vault-example/) for its structure.
-> - A GPU server (in-house: 2× Quadro RTX 6000 24GB) and the isolated Ollama v0.31.1 (`127.0.0.1:11436/v1`, model `hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M`).
+> - A GPU server (in-house: 2× Quadro RTX 6000 24GB) and Ollama v0.40.22 (`127.0.0.1:11437/v1`, model `hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`). Settings: [deploy/ecosystem.llm-ollama.config.js](deploy/ecosystem.llm-ollama.config.js).
 > - Build the web app with **nvm Node 22** — Node 18 silently fails to emit `out/docdata/*.json` and the document panel breaks.
 
 ### 1) Pipeline (`tools/`)
@@ -198,7 +198,7 @@ The full list with status is [docs/README.md](docs/README.md) (Korean). Good pla
 
 | Area | Choice | Notes |
 | --- | --- | --- |
-| Answer model | Qwen3.5-9B GGUF Q4_K_M | isolated Ollama v0.31.1 (`11436`) · 32K agent alias on a dedicated Ollama (`11438`) |
+| Answer model | Qwen4-35B-A3B GGUF Q4_K_M | one Ollama v0.40.22 (`11437`, 32K context) shared by plain and agent answers under the same model name — [docs/15 §10](docs/15-LLM-교체-Qwen3.5.md) |
 | Agent | oh-my-pi harness (`tools/agent/kei_agent.ts`, bun) | read-only tools only, zero outbound network |
 | Search | in-house data05 knowledge server (REST) + `bge-reranker-v2-m3` | falls back to Chroma (`kei_regs`, KURE-v1) dense search + reranker |
 | RAG API | FastAPI + uvicorn | `04_rag_api.py` = OpenAI-compatible `/v1` + login/chat `/app` |

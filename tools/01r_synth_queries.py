@@ -7,7 +7,7 @@
 ⛔ 골든셋(eval/golden.jsonl)은 학습에 쓰지 않는다 — 순수 held-out 평가(유출 방지, docs/23 §2).
 ⛔ 데이터 반출 없음: 생성·저장 전 과정 온프레미스.
 
-실행: CHROMA_DIR=... VLLM_BASE=http://127.0.0.1:11436/v1 LLM_MODEL=... \
+실행: CHROMA_DIR=... VLLM_BASE=http://127.0.0.1:11437/v1 LLM_MODEL=... \
       .venv/bin/python tools/01r_synth_queries.py [--target 650] [--limit 5]
 산출: tools/index/ft_pairs.jsonl  {qid, query, pos_id, 규정명, 조, type}
 """

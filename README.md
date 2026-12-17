@@ -6,7 +6,7 @@
 행정 업무를 처음 맡은 사람이 "이 업무 어떻게 처리하지?"라고 물으면, 사내 규정을 찾아 읽고 `[규정명 제N조]` 출처를 달아 답합니다.
 
 [![배포](https://img.shields.io/badge/배포-온프레미스_100%25-3a3b3e)](#보안과-내부-전용)
-[![LLM](https://img.shields.io/badge/LLM-Qwen3.5--9B_GGUF-3a3b3e)](#기술-스택)
+[![LLM](https://img.shields.io/badge/LLM-Qwen4--35B--A3B_GGUF-3a3b3e)](#기술-스택)
 [![검색](https://img.shields.io/badge/검색-사내_data05_지식_서버-3a3b3e)](#기술-스택)
 [![웹](https://img.shields.io/badge/웹-Next.js_14-17181a)](#2-웹앱-web)
 [![버전](https://img.shields.io/badge/운영-v1.16.0-17181a)](docs/60-브랜치-커밋-버전-규칙.md)
@@ -74,7 +74,7 @@ flowchart LR
     U["직원 브라우저"] --> S["web/server.js<br/>로그인 게이트 · 정적 화면"]
     S -->|"/api/rag · /api/app"| A["RAG API<br/>tools/04_rag_api.py"]
     A --> AG["에이전트 하네스<br/>찾기 → 점검 → 원문 읽기 → 답변 → 검증"]
-    AG --> L["Qwen3.5-9B<br/>사내 Ollama"]
+    AG --> L["Qwen4-35B-A3B<br/>사내 Ollama"]
     A --> K["사내 data05 지식 서버<br/>규정·가이드 검색 (REST)"]
     A -.->|"장애 시"| C[("Chroma 색인<br/>KURE-v1 + 리랭커")]
     A --> G["신뢰 게이트<br/>수치·표·삭제 조문·적용 범위"]
@@ -93,7 +93,7 @@ flowchart LR
 | --- | --- |
 | 운영 | 🟢 v1.16.0 · 웹 3101(새 회색 화면) + 3100(바로 전 화면, 같은 데이터) · 운영 API 1개 |
 | 검색 | 사내 data05 지식 서버의 규정·가이드 원문 검색 + 로컬 리랭커. 통합 지식(정리 카드·기록물 관행)은 미리보기에서 시험 중 |
-| 답변 | 에이전트 경로(준비 단계 표시·접기) · Qwen3.5-9B GGUF · 모두 사내 GPU |
+| 답변 | 에이전트 경로(준비 단계 표시·접기) · Qwen4-35B-A3B GGUF · 모두 사내 GPU |
 | 문서 | 599개 — 규정 원문 111 · 연구행정 가이드 76 · 용어 307 · 사내 시스템 68 · 대외업무 15 · 상위 법령(참고) 22 · 업무 한 장 16종 (문서 기준일 2026.06.19) |
 | 디자인 | 흰·회·검 무채색 + 페이퍼로지 서체 · 소개 페이지 유리 장면([docs/76](docs/76-소개-청록유리.md)) |
 | 검수 | ⏳ 사람 검수가 가장 큰 남은 일 — 검수 상태는 사람만 바꿉니다 |
@@ -106,7 +106,7 @@ flowchart LR
 
 > [!warning] 준비물
 > - 규정 원본(`.hwp`/`.hwpx`)과 볼트 — 볼트는 내부 자료라 저장소에 없습니다. 구조 예시는 [vault-example/](vault-example/)를 보세요.
-> - GPU 서버(사내 기준 Quadro RTX 6000 24GB×2)와 격리 Ollama v0.31.1(`127.0.0.1:11436/v1`, 모델 `hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M`).
+> - GPU 서버(사내 기준 Quadro RTX 6000 24GB×2)와 Ollama v0.40.22(`127.0.0.1:11437/v1`, 모델 `hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`). 설정은 [deploy/ecosystem.llm-ollama.config.js](deploy/ecosystem.llm-ollama.config.js).
 > - 웹 빌드는 **반드시 nvm Node 22** — Node 18은 `out/docdata/*.json` 생성이 조용히 실패해 문서 창이 깨집니다.
 
 ### 1) 파이프라인 (`tools/`)
@@ -196,7 +196,7 @@ KEIAdminSuperv/
 
 | 영역 | 선택 | 비고 |
 | --- | --- | --- |
-| 답변 모델 | Qwen3.5-9B GGUF Q4_K_M | 격리 Ollama v0.31.1(`11436`) · 에이전트용 32K 별칭은 전용 Ollama(`11438`) |
+| 답변 모델 | Qwen4-35B-A3B GGUF Q4_K_M | Ollama v0.40.22(`11437`, ctx 32K) 하나를 서비스·에이전트 답변이 같은 이름으로 쓴다 — [docs/15 §10](docs/15-LLM-교체-Qwen3.5.md) |
 | 에이전트 | oh-my-pi 하네스(`tools/agent/kei_agent.ts`, bun) | 읽기 전용 도구만, 외부망 0 |
 | 검색 | 사내 data05 지식 서버(REST) + `bge-reranker-v2-m3` | 장애 시 Chroma(`kei_regs`, KURE-v1) 밀집 검색 + 리랭커로 강등 |
 | RAG API | FastAPI + uvicorn | `04_rag_api.py` = OpenAI 호환 `/v1` + 로그인·채팅 `/app` |

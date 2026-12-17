@@ -25,7 +25,7 @@ API = os.environ.get("DAILY_EVAL_API", "http://127.0.0.1:9001")  # dev 기본 �
 ANSWER_MODEL = os.environ.get("DAILY_EVAL_MODEL", "kei-admin-rag")
 # 에이전트는 점검 턴+도구 호출로 단발보다 몇 배 느리다(실측 최대 450s/문항) — 클라이언트 타임아웃을 넉넉히.
 ANSWER_TIMEOUT = int(os.environ.get("DAILY_EVAL_TIMEOUT", "900" if ANSWER_MODEL == "kei-agent" else "300"))
-LLM_BASE = os.environ.get("VLLM_BASE", "http://127.0.0.1:11436/v1")
+LLM_BASE = os.environ.get("VLLM_BASE", "http://127.0.0.1:11437/v1")
 LLM_MODEL = os.environ.get("LLM_MODEL", "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M")
 CHROMA_DIR = os.environ.get("CHROMA_DIR", str(ROOT / "tools" / "chroma"))
 COLLECTION = os.environ.get("RAG_COLLECTION", "kei_regs")

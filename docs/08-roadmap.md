@@ -200,7 +200,7 @@ HWP 규정 원문과 가이드·용어·사내 시스템(ERP·EIP·PMS 등) 자�
 - `03` 신규: `--retrieve-only`(LLM 없이 검색만), 거리 표시, LLM 베이스/모델 오버라이드, LLM 실패 시 친절 안내.
 - 검색 품질(P1.4·P1.5): 기본 밀집(KURE-v1)에 **리랭커**를 적용 — 밀집 top-20 → `BAAI/bge-reranker-v2-m3`(온프레미스 cross-encoder) 재점수 → top-5(`RAG_RERANK`, strict Hit@1 0.600→0.829·@5 1.000, 실패 시 밀집 강등). **멀티턴 쿼리 재작성**(`condense_query`, `RAG_QUERY_REWRITE` 기본 on)은 후속 질문을 직전 맥락으로 독립 검색어로 바꾸되 답변·근거는 불변(실패 시 원 질문 강등). 하이브리드(BM25+RRF, `bm25_index.py`)는 평가상 이득 없어 기본 off, opt-in 인프라만 보존.
 - ERP·서식 연결(P2.4): 시스템(ERP) 근거 블록에 '(ERP 시스템)' 라벨 + SYSTEM 프롬프트가 메뉴·경로(화면ID 등)를 근거에 있을 때만 무환각으로 안내. 출처(`_src`)에 `type`을 실어 UI에 🖥 ERP/📄 서식 칩으로 표시.
-- LLM 서빙: **Ollama v0.40.22**(127.0.0.1:11436/v1, OpenAI 호환, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯), 모델 `Qwen4-35B-A3B`(GGUF Q4_K_M, lmstudio-community, MoE 35B·활성 3B, apache-2.0 — 2026-12-16~, 이전 Qwen3.5-9B, [15 LLM 교체](15-LLM-교체-Qwen3.5.md) §10). vLLM이 아니라 Ollama이고, 서비스·에이전트 답변이 같은 모델을 씁니다. `keep_alive=-1` 상주 + 기동 워밍업으로 첫 질문 콜드스타트를 제거합니다.
+- LLM 서빙: **Ollama v0.40.22**(127.0.0.1:11437/v1, OpenAI 호환, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯), 모델 `Qwen4-35B-A3B`(GGUF Q4_K_M, lmstudio-community, MoE 35B·활성 3B, apache-2.0 — 2026-12-16~, 이전 Qwen3.5-9B, [15 LLM 교체](15-LLM-교체-Qwen3.5.md) §10). vLLM이 아니라 Ollama이고, 서비스·에이전트 답변이 같은 모델을 씁니다. `keep_alive=-1` 상주 + 기동 워밍업으로 첫 질문 콜드스타트를 제거합니다.
 - 표면: `/v1/chat/completions`(무상태, Open WebUI용) + `/app/*`(인증·채팅·멀티턴·메시지별 근거·👍/👎 피드백·통계). 멀티턴은 세션 메시지를 재생하되 근거는 매 턴 새로 검색하고, 응답은 SSE 스트리밍(`meta`→`delta`→`done`)으로 흘립니다.
 - 가드레일 보장: [근거] 밖 내용(금액·한도·기한) 금지·"규정에서 확인되지 않습니다", 출처 `[규정명 제N조]`, 면책 문구를 `_ensure_disclaimer`로 100% 보장(0.806→1.000). 스트리밍 `answer_stream`도 동일.
 - 참조: [05 RAG 설계](05-rag-design.md), [12 품질강화](12-품질강화.md), [ADR 0003](adr/0003-controlled-rag-api.md).

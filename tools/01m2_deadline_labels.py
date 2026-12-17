@@ -27,7 +27,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 SRC = HERE / "index" / "deadlines.json"
 OUT = HERE / "index" / "deadline_labels.json"
-BASE = os.environ.get("VLLM_BASE", "http://127.0.0.1:11436/v1")
+BASE = os.environ.get("VLLM_BASE", "http://127.0.0.1:11437/v1")
 MODEL = os.environ.get("LLM_MODEL", "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M")
 
 SYSTEM = (

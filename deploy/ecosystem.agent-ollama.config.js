@@ -1,5 +1,5 @@
 /**
- * ⛔ 2026-12-16 퇴역 — 에이전트도 서비스와 같은 Ollama(ecosystem.llm-ollama.config.js, 11436 · Qwen4-35B-A3B)를 쓴다.
+ * ⛔ 2026-12-16 퇴역 — 에이전트도 서비스와 같은 Ollama(ecosystem.llm-ollama.config.js, 0.0.0.0:11437 · Qwen4-35B-A3B — 2026-12-17 Tincase와 합치며 11436→11437)를 쓴다.
  *   이 파일은 Qwen3.5로 되돌릴 때만 쓴다(docs/15 §10 롤백).
  *
  * PM2 — 에이전트 전용 Ollama(kei-ollama-agent, 127.0.0.1:11438). docs/74.
