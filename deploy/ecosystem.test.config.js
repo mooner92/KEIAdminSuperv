@@ -39,7 +39,7 @@ module.exports = {
       max_restarts: 10,
       watch: false,
       env: {
-        VLLM_BASE: "http://127.0.0.1:11436/v1",
+        VLLM_BASE: "http://127.0.0.1:11437/v1",
         LLM_MODEL: "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M",
         CHROMA_DIR: `${ROOT}/tools/chroma`,
         RAG_COLLECTION: "kei_regs",
@@ -59,7 +59,7 @@ module.exports = {
         AUTOFIX_ENABLED: "0",
         RAG_AGENT: "1",
         RAG_AGENT_LLM: "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M", // 서비스와 같은 이름·같은 러너(docs/15 §10),
-        RAG_AGENT_LLM_BASE: "http://127.0.0.1:11436/v1",
+        RAG_AGENT_LLM_BASE: "http://127.0.0.1:11437/v1",
         RAG_AGENT_BUN: "/home/mhchoi/.nvm/versions/node/v22.23.0/bin/bun",
         APP_DEV_ECHO_CODE: "1", // ⛔ 테스트 전용 — 운영(3101)엔 절대 넣지 말 것
         APP_REG_RL_MAX: "100", // E2E 스위트가 가입 RL을 소진하지 않게(운영 기본 10)

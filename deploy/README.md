@@ -9,7 +9,7 @@
 ```
 
 > 참고: 초기 설계는 [뇌] Quartz + [LLM] Open WebUI·vLLM이었다. 2026-12-16 현재는 **Next.js 14 한 앱(`web/`, v4 회색 디자인 — docs/76 §11·§12, [docs/design-system.md](../docs/design-system.md))** 과
-> **답변 LLM Ollama v0.40.22(`127.0.0.1:11436`, PM2 `kei-ollama-llm`)의 Qwen4-35B-A3B(Q4_K_M GGUF, 2026-12-16~ — [docs/15 §10](../docs/15-LLM-교체-Qwen3.5.md))** 이고, 운영 검색은 v1.16.0부터 data05 지식 서버(docs/75 §16)다. 아래 Quartz/vLLM/Open WebUI 절은 초기 설계 기록이며,
+> **답변 LLM Ollama v0.40.22(`127.0.0.1:11437`, PM2 `kei-ollama-llm`)의 Qwen4-35B-A3B(Q4_K_M GGUF, 2026-12-16~ — [docs/15 §10](../docs/15-LLM-교체-Qwen3.5.md))** 이고, 운영 검색은 v1.16.0부터 data05 지식 서버(docs/75 §16)다. 아래 Quartz/vLLM/Open WebUI 절은 초기 설계 기록이며,
 > 실제 현행 실행은 PM2 + `web/server.js`(정적 export 서빙 + `/api/*` 리버스 프록시 + **로그인 게이트 내장: JWT 쿠키 검증·CSP·XFF 위조 차단 — 레이트리밋·`[SECURITY]` 로그는 백엔드 `app_api.py`와 한 세트(docs/44) + `/forms-pdf/*` 별지 PDF 직결 서빙(docs/50)** — ⛔ nginx 단독 서빙으로 대체 금지)다.
 
 ## 서버 역할 — PM2 (2026-10-08 교체 · 2026-12-16 갱신)
@@ -21,11 +21,11 @@
 | `3100` | `kei-guide-classic` | **예전(초록) 화면 운영본** — v1.15.0 직전 빌드 복사본, 다시 빌드하지 않음 → API 9001(실데이터) | [`ecosystem.classic.config.js`](ecosystem.classic.config.js) |
 | `9000` | `kei-rag-api-test` | **테스트 API** — 작업트리 `/KEIAdminSuperv` = 브랜치 dev | [`ecosystem.test.config.js`](ecosystem.test.config.js) |
 | `3102` | `kei-guide-test` | 테스트 웹 → 9000 — **평소 꺼 둠** | 〃 |
-| `11436` | `kei-ollama-llm` | **답변 LLM Ollama v0.40.22**(Qwen4-35B-A3B, ctx 32K × 2슬롯) — 서비스·에이전트 답변 공용(docs/15 §10) | [`ecosystem.llm-ollama.config.js`](ecosystem.llm-ollama.config.js) (+ 시작 래퍼 [`ollama-llm-start.sh`](ollama-llm-start.sh)) |
+| `11437` | `kei-ollama-llm` | **답변 LLM Ollama v0.40.22**(Qwen4-35B-A3B, ctx 32K × 2슬롯) — 서비스·에이전트 답변 · **Tincase 병합**(2026-12-17~, 컨테이너가 `host.docker.internal:11437`로) 공용, 0.0.0.0 바인딩·방화벽은 도커 대역만(docs/15 §10) | [`ecosystem.llm-ollama.config.js`](ecosystem.llm-ollama.config.js) (+ 시작 래퍼 [`ollama-llm-start.sh`](ollama-llm-start.sh)) |
 | ~~`11438`~~ | ~~`kei-ollama-agent`~~ | **2026-12-16 퇴역** — 옛 에이전트 전용 Ollama(docs/74). Qwen3.5로 되돌릴 때만 | [`ecosystem.agent-ollama.config.js`](ecosystem.agent-ollama.config.js) (롤백용) |
 | `3199`/`9003` | `kei-preview-web`/`kei-preview-api` | 미리보기(임시, `pm2 save` 안 함) — `web/verify-*.mjs` 기본 대상 | 레포 밖 |
 
-- 운영·테스트 API의 서비스 답변과 에이전트 답변은 모두 같은 **Ollama v0.40.22(`127.0.0.1:11436`, PM2 `kei-ollama-llm`, Qwen4-35B-A3B)** 를 **같은 모델 이름**으로 부른다 — 이름이나 num_ctx가 다르면 Ollama가 모델을 다시 올린다(23~26초, GPU에 두 벌 자리 없음). 재부팅 시 API(임베딩·리랭커)가 GPU를 먼저 잡고 Qwen4가 마지막에 올라가야 한다(`ollama-llm-start.sh`가 부팅 직후에만 120초 대기). 옛 `kei-ollama-v031`(v0.31.1, Qwen3.5-9B)은 퇴역 — 롤백은 docs/15 §10.7. ⚠ 공유 Ollama `11434`(v0.24.0, 동료 운용)는 미사용·변경 금지. ⚠ `11437`은 다른 앱(`tincase-ollama`, Qwen3.5) 것이다.
+- 운영·테스트 API의 서비스 답변과 에이전트 답변은 모두 같은 **Ollama v0.40.22(`127.0.0.1:11437`, PM2 `kei-ollama-llm`, Qwen4-35B-A3B)** 를 **같은 모델 이름**으로 부른다(2026-12-17부터 Tincase 병합도 같은 서버·같은 이름 — 그래서 0.0.0.0:11437) — 이름이나 num_ctx가 다르면 Ollama가 모델을 다시 올린다(23~26초, GPU에 두 벌 자리 없음). 재부팅 시 API(임베딩·리랭커)가 GPU를 먼저 잡고 Qwen4가 마지막에 올라가야 한다(`ollama-llm-start.sh`가 부팅 직후에만 120초 대기). 옛 `kei-ollama-v031`(v0.31.1, Qwen3.5-9B)은 퇴역 — 롤백은 docs/15 §10.7. ⚠ 공유 Ollama `11434`(v0.24.0, 동료 운용)는 미사용·변경 금지. ⚠ `11437`은 다른 앱(`tincase-ollama`, Qwen3.5) 것이다.
 - ⛔ 3101·3100은 둘 다 실데이터 — `web/verify-*.mjs`를 돌리지 않는다.
 - 옛 설정: `tools/ecosystem.config.js`·`ecosystem.dev-0703.config.js`는 기동을 막는 스텁이고, `web/ecosystem.config.js`는 옛 `kei-guide`(3100) 정의라 쓰지 않는다(예전 화면 운영본과 포트 충돌).
 - 기동·재시작 커맨드는 각 설정 파일 머리말과 루트 `CLAUDE.md` "작업 방식"이 정본, 승격(dev→main) 절차는 docs/60 §4, 역할 교체 경위(2026-10-08 이전엔 3100=운영·3101=개발)는 docs/60 §6·§7.

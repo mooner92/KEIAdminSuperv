@@ -4,7 +4,7 @@
 > 핵심은 **하나의 볼트, 두 개의 화면**: 단일 마크다운 볼트를 [뇌] 탐색(그래프·둘러보기·문서)과 [LLM] RAG 채팅이 함께 먹습니다. 두 화면은 모두 한 개의 Next.js 14 앱(`web/`, 2026-12-14부터 v4 회색 디자인 — docs/76 §11·§12, [design-system.md](design-system.md))에 통합되어 있습니다.
 
 > [!note] 2026-12-16 현재(v1.19.0)
-> 운영 = 웹 3101 → API 9001(작업트리 main) · 예전 화면 운영본 3100 → 같은 API 9001 · 테스트 API 9000(dev) — 서버 역할 정본은 [60-브랜치-커밋-버전-규칙.md](60-브랜치-커밋-버전-규칙.md) §6·§7. 운영 검색 후보는 **data05 지식 서버(adminkb) REST**가 내고 로컬 Chroma(`kei_regs`)는 장애 시 강등 경로이자 테스트 API의 기본 검색이다([75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §16). 답변 LLM은 2026-12-16부터 **Ollama v0.40.22(PM2 `kei-ollama-llm`, `127.0.0.1:11436`)의 Qwen4-35B-A3B 하나**를 서비스·에이전트 답변이 같이 쓴다([15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 운영 채팅은 에이전트 경로([74-에이전트-답변.md](74-에이전트-답변.md))로 답한다. 아래 그림의 Chroma 검색 흐름은 그 강등(legacy) 경로 기준이다.
+> 운영 = 웹 3101 → API 9001(작업트리 main) · 예전 화면 운영본 3100 → 같은 API 9001 · 테스트 API 9000(dev) — 서버 역할 정본은 [60-브랜치-커밋-버전-규칙.md](60-브랜치-커밋-버전-규칙.md) §6·§7. 운영 검색 후보는 **data05 지식 서버(adminkb) REST**가 내고 로컬 Chroma(`kei_regs`)는 장애 시 강등 경로이자 테스트 API의 기본 검색이다([75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §16). 답변 LLM은 2026-12-16부터 **Ollama v0.40.22(PM2 `kei-ollama-llm`, `127.0.0.1:11437`)의 Qwen4-35B-A3B 하나**를 서비스·에이전트 답변이 같이 쓴다([15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 운영 채팅은 에이전트 경로([74-에이전트-답변.md](74-에이전트-답변.md))로 답한다. 아래 그림의 Chroma 검색 흐름은 그 강등(legacy) 경로 기준이다.
 
 이 문서는 개발자·운영자를 1차 독자로 하며, 일부 절(원칙·데이터 흐름)은 행정 담당자도 읽을 수 있게 풀어 씁니다.
 
@@ -66,7 +66,7 @@ flowchart TD
         APPAPI --> DB
     end
 
-    OLLAMA["Ollama v0.40.22 (OpenAI 호환)<br/>Qwen4-35B-A3B Q4_K_M<br/>127.0.0.1:11436/v1 · PM2 kei-ollama-llm<br/>서비스·에이전트 공용"]
+    OLLAMA["Ollama v0.40.22 (OpenAI 호환)<br/>Qwen4-35B-A3B Q4_K_M<br/>127.0.0.1:11437/v1 · PM2 kei-ollama-llm<br/>서비스·에이전트 공용"]
     KB["data05 지식 서버 (adminkb)<br/>REST /v1/search · /v1/unit · /v1/article<br/>운영 검색 후보 (docs/75)"]
 
     VAULT -- "빌드타임 read-only" --> NEXT
@@ -108,7 +108,7 @@ flowchart TD
 > `01 변환`은 실시간 경로가 아니라 HWP/HWPX 원문을 볼트의 `20_규정원문/`에 적재하는 **파이프라인 작업**입니다. 평상시 임베딩(`02`)은 볼트의 마크다운을 직접 읽습니다. 점선은 이 적재 관계를 나타냅니다.
 
 > [!note] 현재 검증 상태 (2026-06-21)
-> 변환·임베딩·검색·생성까지 실제 실행으로 검증되었습니다. 생성은 **Ollama v0.40.22**(OpenAI 호환, `127.0.0.1:11436/v1`, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, 모델 `Qwen4-35B-A3B Q4_K_M GGUF·lmstudio-community`, 2026-12-16~)로 구동되며 한국어 답변을 검증했습니다(vLLM 아님 — 이전 vLLM/Qwen2.5 계획을 대체, Qwen3.5-9B 대비 A/B 130문 정답 49→55/100 · 거부 27→29/30 — [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 리랭커(P1.4) 적용 후 평가 strict Hit@1 0.600→0.829, @5 1.000. 검색·근거주입·출처 표기·면책 보장도 검증되었습니다(상세: [04-pipeline.md](04-pipeline.md), [05-rag-design.md](05-rag-design.md), [12-품질강화.md](12-품질강화.md)).
+> 변환·임베딩·검색·생성까지 실제 실행으로 검증되었습니다. 생성은 **Ollama v0.40.22**(OpenAI 호환, `127.0.0.1:11437/v1`, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, 모델 `Qwen4-35B-A3B Q4_K_M GGUF·lmstudio-community`, 2026-12-16~)로 구동되며 한국어 답변을 검증했습니다(vLLM 아님 — 이전 vLLM/Qwen2.5 계획을 대체, Qwen3.5-9B 대비 A/B 130문 정답 49→55/100 · 거부 27→29/30 — [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 리랭커(P1.4) 적용 후 평가 strict Hit@1 0.600→0.829, @5 1.000. 검색·근거주입·출처 표기·면책 보장도 검증되었습니다(상세: [04-pipeline.md](04-pipeline.md), [05-rag-design.md](05-rag-design.md), [12-품질강화.md](12-품질강화.md)).
 
 ---
 
@@ -212,7 +212,7 @@ sequenceDiagram
 flowchart TB
     subgraph HOST["사내 서버 (Ubuntu) · 내부망"]
         subgraph GPU["GPU (Quadro RTX 6000 24GB×2)"]
-            OLLAMA["Ollama v0.40.22 (kei-ollama-llm)<br/>Qwen4-35B-A3B Q4_K_M · 두 장에 나눔<br/>:11436/v1 (keep_alive=-1)"]
+            OLLAMA["Ollama v0.40.22 (kei-ollama-llm)<br/>Qwen4-35B-A3B Q4_K_M · 두 장에 나눔<br/>:11437/v1 (keep_alive=-1)"]
             EMB["임베딩 KURE-v1"]
             RERANK["리랭커 bge-reranker-v2-m3<br/>(주로 cuda:1)"]
         end
@@ -234,7 +234,7 @@ flowchart TB
     RAG -- "검색 후보" --> KB
     RAG -. "강등" .-> CHR
     RAG --> DB
-    RAG -- ":11436/v1" --> OLLAMA
+    RAG -- ":11437/v1" --> OLLAMA
     EMB --- GPU
     SERVER --> CFT
     CFT --> NET(["사내 사용자<br/>(인터넷 직접 노출 없음)"])
@@ -246,7 +246,7 @@ flowchart TB
 
 | 컴포넌트 | 포트 | 비고 |
 | --- | --- | --- |
-| Ollama v0.40.22 (OpenAI 호환, 생성) | `127.0.0.1:11436/v1` | PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, `VLLM_BASE`·`RAG_AGENT_LLM_BASE`=`http://127.0.0.1:11436/v1`, 모델 `Qwen4-35B-A3B Q4_K_M` — 서비스·에이전트 답변이 같은 모델 이름·같은 러너. ⚠ 공유 Ollama(`11434`, v0.24.0, 동료 운용)는 미사용 |
+| Ollama v0.40.22 (OpenAI 호환, 생성) | `127.0.0.1:11437/v1` | PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, `VLLM_BASE`·`RAG_AGENT_LLM_BASE`=`http://127.0.0.1:11437/v1`, 모델 `Qwen4-35B-A3B Q4_K_M` — 서비스·에이전트 답변이 같은 모델 이름·같은 러너. ⚠ 공유 Ollama(`11434`, v0.24.0, 동료 운용)는 미사용 |
 | ~~에이전트 전용 Ollama~~ | ~~`127.0.0.1:11438/v1`~~ | 2026-12-16 퇴역 — 옛 PM2 `kei-ollama-agent`·32K 별칭 `kei-qwen35-agent`(docs/74). 롤백용 설정만 남김 |
 | 운영 `04_rag_api.py` (PM2 `kei-rag-api`) | `127.0.0.1:9001` | `/v1/*` + `/app/*`. 작업트리 `/home/mhchoi/kei-dev-0703`(main), `deploy/ecosystem.prod.config.js` |
 | 운영 앱 `server.js` (PM2 `kei-guide`) | `0.0.0.0:3101` | 운영 트리 `web/out/` 정적 서빙 + `/api/*` → 9001 프록시 |
@@ -290,7 +290,7 @@ flowchart TB
 | --- | --- |
 | 검색 제공자 | `RAG_SEARCH_PROVIDER=legacy\|kurev2`(코드 기본 legacy). 운영은 v1.16.0(2026-12-14)부터 kurev2 = data05 지식 서버 REST + 로컬 리랭커(`KURE_RERANK=1`), 실패 시 legacy 강등·`/health` 표시 — [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §16 |
 | 벡터DB(legacy) | Chroma `PersistentClient(path)`, collection `kei_regs`(2026-07-16 4,830 items), 컬렉션 메타 `hnsw:space=cosine`. 청크 메타데이터 키: `규정명`·`규정번호`·`조`·`분류`·`개정일`·`검수상태`·`type`·`path`(볼트 상대경로) |
-| LLM 서빙 | **Ollama v0.40.22 하나**(OpenAI 호환, `127.0.0.1:11436/v1`, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, CUDA), 모델 `Qwen4-35B-A3B Q4_K_M`(GGUF, MoE 35B·활성 3B, lmstudio-community, apache-2.0) — 서비스·에이전트 공용(2026-12-16~, [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). vLLM 아님(이전 vLLM 계획 대체). 이전 Qwen3.5-9B(격리 v0.31.1·Vulkan)는 퇴역 |
+| LLM 서빙 | **Ollama v0.40.22 하나**(OpenAI 호환, `127.0.0.1:11437/v1`, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, CUDA), 모델 `Qwen4-35B-A3B Q4_K_M`(GGUF, MoE 35B·활성 3B, lmstudio-community, apache-2.0) — 서비스·에이전트 공용(2026-12-16~, [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). vLLM 아님(이전 vLLM 계획 대체). 이전 Qwen3.5-9B(격리 v0.31.1·Vulkan)는 퇴역 |
 | 리랭커 | `BAAI/bge-reranker-v2-m3`(cross-encoder, 온프레미스). 밀집 top-20 → top-5 재점수. 실패 시 밀집 강등 |
 | HWP 변환 | `hwp-hwpx-parser`(.hwp/.hwpx). 표/별표 깨지면 LibreOffice + H2Orestart → PDF → Qwen2.5-VL로 표만 재추출. 가이드(PDF/PPTX)는 PyMuPDF/python-pptx |
 | 앱 영속화 | bcrypt(직접)+PyJWT 쿠키 + SQLModel/SQLite(`tools/app.db`). 테이블 `User`·`ChatSession`·`Message`·`Feedback`·`Flag`·`FlagAudit` |

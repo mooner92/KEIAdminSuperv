@@ -20,8 +20,8 @@
 | Chroma 인덱스 (`tools/chroma/`) | 벡터 검색 DB, 컬렉션 `kei_regs` — 운영에선 강등 경로(2026-12-14~) | ❌ 파생물 | `02_chunk_and_embed.py` 재실행 |
 | data05 지식 서버 (adminkb) | 운영 검색 후보(REST, `RAG_SEARCH_PROVIDER=kurev2`) | ❌ 외부(사내) 서비스 — 호롱이 관리하지 않음 | 장애면 자동 legacy 강등, `/health`에 표시(docs/75) |
 | 정적 사이트 `web/out/` | [뇌]+[LLM] 통합 앱(빌드 산출물) | ❌ 파생물 | `npm run build`(nvm Node 22) |
-| 답변 LLM Ollama v0.40.22 (`kei-ollama-llm`) | [LLM] LLM 서빙(OpenAI 호환, `:11436`, Qwen4-35B-A3B) — 서비스·에이전트 답변 공용(2026-12-16~, [docs/15 §10](15-LLM-교체-Qwen3.5.md)) | ❌ 서빙 프로세스 | `pm2 restart kei-ollama-llm`(재적재 23~26초) |
-| ~~에이전트 Ollama (`kei-ollama-agent`)~~ | 2026-12-16 퇴역 — 에이전트도 `kei-ollama-llm`(`:11436`)을 쓴다. 옛 `:11438` 설정은 롤백용(docs/15 §10.7) | — | — |
+| 답변 LLM Ollama v0.40.22 (`kei-ollama-llm`) | [LLM] LLM 서빙(OpenAI 호환, `:11437`, Qwen4-35B-A3B) — 서비스·에이전트 답변 공용(2026-12-16~) · Tincase 병합도(2026-12-17~, 재시작하면 Tincase 병합도 잠깐 멈춘다 — [docs/15 §10](15-LLM-교체-Qwen3.5.md)) | ❌ 서빙 프로세스 | `pm2 restart kei-ollama-llm`(재적재 23~26초) |
+| ~~에이전트 Ollama (`kei-ollama-agent`)~~ | 2026-12-16 퇴역 — 에이전트도 `kei-ollama-llm`(`:11437`)을 쓴다. 옛 `:11438` 설정은 롤백용(docs/15 §10.7) | — | — |
 | `04_rag_api.py` (`kei-rag-api`) | 통제형 RAG API + `/app/*` 마운트 | ❌ 코드 | PM2 재기동 |
 | `web/server.js` (`kei-guide`) | 정적 서빙 + **서버 로그인 게이트**(JWT 검증, docs/44) + `/api/rag/*` 프록시 + `/forms-pdf/*` 직결 서빙 | ❌ 코드 | PM2 재기동 |
 | 별지 산출물 (`web/public/forms-pdf/`·`tools/byeolji_png/`·`tools/index/byeolji_manifest.json`) | 서식 다운로드·복원 검수 원판 | ❌ 파생물 | `01p_byeolji_pdf.py` 재실행(재색인 훅이 증분 실행) |
@@ -33,7 +33,7 @@
 > ⚠ **재생성 사슬의 뿌리는 볼트다.** chroma·out은 볼트에서 다시 만들 수 있지만 **볼트는 어디서도 재생성할 수 없다** — HWP 변환 + 사람 검수 + 가이드 집필이 들어간 결과물이고, 공개 레포라 git에도 없다. 볼트를 잃으면 프로젝트를 잃는다(§10.5).
 
 > [!note]
-> 서빙 실측 스택은 **Ollama v0.40.22 하나**(PM2 `kei-ollama-llm`, OpenAI 호환 `127.0.0.1:11436/v1`, ctx 32K × 2슬롯, keep_alive -1, CUDA, 모델 `Qwen4-35B-A3B Q4_K_M` GGUF·lmstudio-community, 설정 `deploy/ecosystem.llm-ollama.config.js`)다(2026-12-16~, [docs/15 §10](15-LLM-교체-Qwen3.5.md)). vLLM이 아니다. 서비스·에이전트 답변이 **같은 모델 이름·같은 러너**를 쓴다 — 이름이나 num_ctx가 다르면 Ollama가 모델을 다시 올린다(23~26초). 재부팅 시 API(임베딩·리랭커)가 GPU를 먼저 잡고 Qwen4가 마지막에 올라가야 한다(시작 래퍼 `deploy/ollama-llm-start.sh`가 부팅 직후에만 120초 대기). 공유 Ollama(`:11434`, v0.24.0, 동료 운용)는 미사용이니 건드리지 않는다. Open WebUI는 같은 RAG API를 쓰는 선택적 폴백이며 기본 채택 화면이 아니다(채팅은 `web/` 앱에 통합).
+> 서빙 실측 스택은 **Ollama v0.40.22 하나**(PM2 `kei-ollama-llm`, OpenAI 호환 `127.0.0.1:11437/v1`, ctx 32K × 2슬롯, keep_alive -1, CUDA, 모델 `Qwen4-35B-A3B Q4_K_M` GGUF·lmstudio-community, 설정 `deploy/ecosystem.llm-ollama.config.js`)다(2026-12-16~, [docs/15 §10](15-LLM-교체-Qwen3.5.md)). vLLM이 아니다. 서비스·에이전트 답변이 **같은 모델 이름·같은 러너**를 쓴다 — 이름이나 num_ctx가 다르면 Ollama가 모델을 다시 올린다(23~26초). 재부팅 시 API(임베딩·리랭커)가 GPU를 먼저 잡고 Qwen4가 마지막에 올라가야 한다(시작 래퍼 `deploy/ollama-llm-start.sh`가 부팅 직후에만 120초 대기). 공유 Ollama(`:11434`, v0.24.0, 동료 운용)는 미사용이니 건드리지 않는다. Open WebUI는 같은 RAG API를 쓰는 선택적 폴백이며 기본 채택 화면이 아니다(채팅은 `web/` 앱에 통합).
 
 ### PM2 프로세스
 
@@ -379,7 +379,7 @@ python tools/review_queue.py --feedback tools/.feedback_signals.json
 
 | 대상 | 무엇을 보나 | 빠른 점검 | 빨간불 신호 |
 | --- | --- | --- | --- |
-| 답변 LLM Ollama (`kei-ollama-llm`) | 엔드포인트 생존·Qwen4 상주 | `curl -s http://127.0.0.1:11436/api/ps` (· `/v1/models`) | 연결 거부 / `models` 빔(상주 안 함) / `context_length`≠32768 / `size_vram`이 크게 작음(CPU로 밀림) |
+| 답변 LLM Ollama (`kei-ollama-llm`) | 엔드포인트 생존·Qwen4 상주 | `curl -s http://127.0.0.1:11437/api/ps` (· `/v1/models`) | 연결 거부 / `models` 빔(상주 안 함) / `context_length`≠32768 / `size_vram`이 크게 작음(CPU로 밀림) |
 | RAG API (`kei-rag-api`) | `/v1/*`·`/app/*` 응답·출처 주입·검색 제공자 상태 | `curl -s http://127.0.0.1:9001/health` · `pm2 status` | 500 / `x_sources` 빔 / `status: degraded`(`kure` 상태·fallbacks — data05 검색 강등) / 프로세스 Down |
 | 프론트 (`kei-guide`) | 정적 서빙·프록시 | `curl -s http://127.0.0.1:3101/api/rag/health` | 502 / 드로어 "문서를 불러오지 못했습니다" |
 | 디스크 | 모델 가중치·Chroma·로그·app.db 여유 | `df -h` | 임베딩/빌드 중 No space |
@@ -395,15 +395,15 @@ df -h
 du -sh tools/chroma KEI-행정가이드 web/out tools/app.db 2>/dev/null
 
 # Ollama 생존 + 상주 모델 확인 (Qwen4: size_vram ≈ 21GB · expires_at 먼 미래 · context_length 32768)
-curl -s http://127.0.0.1:11436/api/ps
-curl -s http://127.0.0.1:11436/v1/models | head
+curl -s http://127.0.0.1:11437/api/ps
+curl -s http://127.0.0.1:11437/v1/models | head
 
 # PM2 프로세스 상태
 pm2 status
 ```
 
 > [!note]
-> 모니터링 엔드포인트(`11436`/`9001`/`3101` — 테스트는 `9000`)는 사내·디버그용이며 인터넷에 열지 않는다. RAG API는 기동 시 워밍업(임베딩 KURE-v1 로드 + LLM `keep_alive=-1` 상주)과 주기 keep-alive(`OLLAMA_PING_SECONDS` 기본 240s)로 콜드스타트를 막는다 — `pm2 restart kei-rag-api` 직후 첫 응답은 워밍업 때문에 잠깐 느릴 수 있다.
+> 모니터링 엔드포인트(`11437`/`9001`/`3101` — 테스트는 `9000`)는 사내·디버그용이며 인터넷에 열지 않는다. RAG API는 기동 시 워밍업(임베딩 KURE-v1 로드 + LLM `keep_alive=-1` 상주)과 주기 keep-alive(`OLLAMA_PING_SECONDS` 기본 240s)로 콜드스타트를 막는다 — `pm2 restart kei-rag-api` 직후 첫 응답은 워밍업 때문에 잠깐 느릴 수 있다.
 
 > [!todo] 확인 필요: 정식 모니터링 스택·호스트
 > 현재는 대시보드 + 수동 점검(curl/`nvidia-smi`/`df`/`pm2`) 기준이다. Prometheus/Grafana·로그 수집·알림(예: 디스크 80% 경고)을 둘지, 어떤 사내 호스트에서 돌릴지는 [06 배포](06-deployment.md)·[08 로드맵](08-roadmap.md)에서 정한다.
@@ -450,7 +450,7 @@ pm2 restart kei-rag-api
 **심층 롤백(아키텍처 통째 회귀)의 안전망**은 이제 **git 태그 스냅샷**이다: 병합 전 운영 시점을 `git tag`(예: `v1.0.0`·`v1.1.0`)로 고정한다. ⚠ 태그는 **코드만** 담으므로, 진짜 스냅샷은 태그 + **볼트·`chroma`·`app.db` 파일 복사**(콘텐츠·데이터는 gitignore)가 함께여야 한다.
 
 > [!warning]
-> 개발은 **완전 격리**가 원칙 — 운영과 `chroma/`·`app.db`·`.app_secret`을 공유하지 않는다(단, 생성 LLM Ollama 11436과 `tools/.venv`는 공유). 새 버전마다 포트(3102…)를 추가로 열지 않는다 — 운영 포트는 3100/3101 둘로 충분하다([13 기능 플래그](13-feature-flags.md)).
+> 개발은 **완전 격리**가 원칙 — 운영과 `chroma/`·`app.db`·`.app_secret`을 공유하지 않는다(단, 생성 LLM Ollama 11437과 `tools/.venv`는 공유). 새 버전마다 포트(3102…)를 추가로 열지 않는다 — 운영 포트는 3100/3101 둘로 충분하다([13 기능 플래그](13-feature-flags.md)).
 
 ---
 

@@ -6,7 +6,7 @@
 이 문서는 `tools/`의 01~04 스크립트를 실행·운영하는 개발자/운영자를 위한 상세 레퍼런스다. 설계 배경은 [02-architecture.md](02-architecture.md), 콘텐츠 모델은 [03-content-model.md](03-content-model.md), RAG 검색 설계는 [05-rag-design.md](05-rag-design.md)를 참고한다.
 
 > [!note] 2026-12-16 현재
-> 코퍼스 = **6섹션 599문서**(규정 원문 111 · 연구행정 가이드 76 · 용어집 307 · 사내 시스템 68 · 대외업무 15 · 상위 법령(참고) 22 — 2026-12-14 운영 빌드 실측). 운영 검색 후보는 v1.16.0부터 **data05 지식 서버(adminkb) REST**가 내므로, 이 문서의 02 → Chroma `kei_regs` 색인은 장애 시 강등 경로·테스트 API(9000)의 기본 검색으로 쓰인다([05-rag-design.md](05-rag-design.md) 머리 메모, [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §16). 답변 생성은 2026-12-16부터 Ollama v0.40.22(PM2 `kei-ollama-llm`, `127.0.0.1:11436`)의 **Qwen4-35B-A3B**다([15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 아래 '현재 상태(2026-07-16)'는 그 시점 기록이다.
+> 코퍼스 = **6섹션 599문서**(규정 원문 111 · 연구행정 가이드 76 · 용어집 307 · 사내 시스템 68 · 대외업무 15 · 상위 법령(참고) 22 — 2026-12-14 운영 빌드 실측). 운영 검색 후보는 v1.16.0부터 **data05 지식 서버(adminkb) REST**가 내므로, 이 문서의 02 → Chroma `kei_regs` 색인은 장애 시 강등 경로·테스트 API(9000)의 기본 검색으로 쓰인다([05-rag-design.md](05-rag-design.md) 머리 메모, [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §16). 답변 생성은 2026-12-16부터 Ollama v0.40.22(PM2 `kei-ollama-llm`, `127.0.0.1:11437`)의 **Qwen4-35B-A3B**다([15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 아래 '현재 상태(2026-07-16)'는 그 시점 기록이다.
 
 > [!note] 현재 상태 (2026-07-16)
 > 코퍼스는 **5개 섹션(50_대외업무 신설) 374문서**로 확장됐다(규정집 111 · 연구행정 가이드 65 · **용어집 119**(`01h_defs_to_terms` 규정 정의 추출 +31, docs/49) · **사내 시스템 65**(PMS 상세가이드 11노트 포함, docs/04 §PMS 심화) · 대외업무 14, 2026-07-20 실측). 임베딩 청크는 **5,542개**(용어집 확충 + 별지 MD 복원 179건 반영 재색인, docs/49·50). 사내 시스템은 **7개 시스템**(ERP·통합정보시스템(EIP)·연구관리시스템(PMS)·웹메일·그룹웨어·웹디스크·전자도서관). P1 변환 완료(규정 111, 가이드 PDF/PPTX 포함, 시스템·용어 자동초안), 교차링크(01e·01g·01b) 완료, P2 임베딩 완료(별표/별지 1급 청크 분리·긴 조문 하위청킹 반영), P3 검색·API 완료. **답변 생성**은 격리 Ollama v0.31.1(Qwen3.5-9B GGUF Q4_K_M)로 동작하며 SSE 스트리밍·멀티턴까지 구현됐다. 변환·생성물은 검수 전까지 프론트매터 `검수상태: 미검수`를 유지한다(전부 미검수). 실측 수치는 문서 맨 끝 [실측 결과(2026-07-06)](#-실측-결과-2026-07-06) 참고.
@@ -429,7 +429,7 @@ python tools/03_rag_query.py --db tools/chroma --q "<질문>" --k 5
 
 ```python
 EMBED_MODEL = "nlpai-lab/KURE-v1"            # 02와 동일해야 함
-LLM_BASE    = "http://127.0.0.1:11436/v1"    # 답변 LLM Ollama v0.40.22 (OpenAI 호환, kei-ollama-llm)
+LLM_BASE    = "http://127.0.0.1:11437/v1"    # 답변 LLM Ollama v0.40.22 (OpenAI 호환, kei-ollama-llm)
 LLM_MODEL   = "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M"  # Ollama에 올라간 모델 태그(2026-12-16~)
 ```
 
@@ -441,7 +441,7 @@ LLM_MODEL   = "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M"  # Ollama에 
 > [!warning] EMBED_MODEL은 02와 반드시 동일
 > 질의 임베딩과 적재 임베딩이 같은 모델이어야 벡터 공간이 일치한다. 02에서 모델을 바꿨다면 03/04의 `EMBED_MODEL`도 똑같이 바꾸고 **Chroma를 재적재**해야 한다. 다르면 검색 품질이 조용히 무너진다.
 
-LLM은 일반 instruct 모델을 **Ollama v0.40.22**(127.0.0.1:11436, OpenAI 호환, PM2 `kei-ollama-llm`)로 서빙한다(`Qwen4-35B-A3B` GGUF Q4_K_M, MoE·코더/VL 아님, 2026-12-16~). 사고모드는 끈다(`reasoning_effort=none`+`think:false`). `keep_alive=-1`로 모델을 상주시키고 기동 시 워밍업해 첫 질문 콜드스타트를 없앤다. 한국어 특화 대안은 EXAONE/Kanana.
+LLM은 일반 instruct 모델을 **Ollama v0.40.22**(127.0.0.1:11437, OpenAI 호환, PM2 `kei-ollama-llm`)로 서빙한다(`Qwen4-35B-A3B` GGUF Q4_K_M, MoE·코더/VL 아님, 2026-12-16~). 사고모드는 끈다(`reasoning_effort=none`+`think:false`). `keep_alive=-1`로 모델을 상주시키고 기동 시 워밍업해 첫 질문 콜드스타트를 없앤다. 한국어 특화 대안은 EXAONE/Kanana.
 
 ### 시스템 프롬프트 가드레일(03/04 공통, 약화 금지)
 1. `[근거]`에 없는 내용(특히 금액·한도·기한)은 절대 지어내지 말고 **"규정에서 확인되지 않습니다"**라고 말한다.
@@ -539,7 +539,7 @@ sequenceDiagram
 
 ### 알려진 한계
 > [!warning]
-> - 답변 생성은 **Ollama v0.40.22**(`Qwen4-35B-A3B` GGUF Q4_K_M, 127.0.0.1:11436/v1, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, CUDA)가 떠 있어야 한다(2026-12-16~, [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). `keep_alive=-1` 상주 + 기동 워밍업으로 첫 질문 콜드스타트를 없앴다. 가중치 약 20GB가 GPU 두 장에 나뉘고 n-gram 표(13.1GB)는 CPU 메모리에 남는다 — API 임베딩·리랭커가 GPU를 먼저 잡아야 한다.
+> - 답변 생성은 **Ollama v0.40.22**(`Qwen4-35B-A3B` GGUF Q4_K_M, 127.0.0.1:11437/v1, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, CUDA)가 떠 있어야 한다(2026-12-16~, [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). `keep_alive=-1` 상주 + 기동 워밍업으로 첫 질문 콜드스타트를 없앴다. 가중치 약 20GB가 GPU 두 장에 나뉘고 n-gram 표(13.1GB)는 CPU 메모리에 남는다 — API 임베딩·리랭커가 GPU를 먼저 잡아야 한다.
 > - 외부 `/v1` 표면은 인증이 얇다(`api_key=EMPTY`). 접근 통제는 Cloudflare Zero Trust(이메일 인증)와, 자체 웹앱의 bcrypt+PyJWT httpOnly 쿠키 인증이 담당한다([07-security-governance.md](07-security-governance.md)). `/app/*`은 인증 게이트 뒤에 있다.
 > - 회수 근거는 디버그/패널 표기용이며 답변 본문의 `[규정명 제N조]` 출처와 함께 쓰인다.
 
@@ -619,7 +619,7 @@ python tools/03_rag_query.py --db tools/chroma --q "<질문>" --retrieve-only
 # 4) RAG API 기동 (web/ 리버스 프록시 대상 + OpenAI 호환 /v1)
 #   상시 구동은 PM2 — 운영 kei-rag-api 9001 · 테스트 kei-rag-api-test 9000(06 배포 §4.1). 단발 실행은 빈 포트로:
 cd tools && uvicorn 04_rag_api:app --host 127.0.0.1 --port <빈 포트>
-#   → 답변 생성: 답변 LLM Ollama v0.40.22(127.0.0.1:11436, kei-ollama-llm, Qwen4-35B-A3B GGUF Q4_K_M) 필요
+#   → 답변 생성: 답변 LLM Ollama v0.40.22(127.0.0.1:11437, kei-ollama-llm, Qwen4-35B-A3B GGUF Q4_K_M) 필요
 #   → 외부 OpenAI 호환 클라이언트: Base URL = http://<서버실제IP>:<API 포트>/v1 , API Key = EMPTY
 ```
 

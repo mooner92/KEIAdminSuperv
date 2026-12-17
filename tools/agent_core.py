@@ -39,7 +39,7 @@ OMP_HOME = AGENT_DIR / ".omp-home"          # gitignore — omp 설정/캐시 �
 ENABLED = os.environ.get("RAG_AGENT", "0") == "1"
 MODEL_ID = os.environ.get("RAG_AGENT_MODEL_ID", "kei-agent")        # 요청 model 필드로 선택
 LLM = os.environ.get("RAG_AGENT_LLM", "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M")  # 서비스와 같은 이름(서버 기본 ctx 32K)
-# 2026-12-16부터 서비스와 같은 Ollama(11436)·같은 모델 이름(docs/15 §10). 서버 기본 ctx가 32K라 별칭이 필요 없다.
+# 2026-12-16부터 서비스와 같은 Ollama(11437)·같은 모델 이름(docs/15 §10). 서버 기본 ctx가 32K라 별칭이 필요 없다.
 # ⚠ 이름이나 num_ctx가 서비스와 다르면 러너가 하나뿐이라 서로 밀어낸다(예전 실측: 다음 서비스 답변 106초).
 # 미설정이면 서비스와 같은 베이스.
 LLM_BASE = os.environ.get("RAG_AGENT_LLM_BASE", "") or rag_core.VLLM_BASE
