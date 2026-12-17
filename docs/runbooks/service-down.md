@@ -8,7 +8,7 @@
 
 ```bash
 pm2 list | grep -E 'kei-rag-api|kei-ollama'
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:11436/api/tags   # LLM
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:11437/api/tags   # LLM
 curl -s http://127.0.0.1:9001/health | head -c 400   # 운영 API(테스트는 9000) — status·chunks·ollama·search_provider·kure
 ```
 
@@ -24,9 +24,9 @@ pm2 restart kei-rag-api    # 모델 재로드 ~30초, 그동안 첫 질문이 �
 
 ## 3. LLM이 원인이면
 ```bash
-pm2 restart kei-ollama-v031
+pm2 restart kei-ollama-llm
 nvidia-smi                 # ⚠ GPU는 공유·변동적 — 남이 다 쓰고 있으면 상주 실패한다
-curl -s http://127.0.0.1:11436/api/ps    # 모델이 올라와 있나
+curl -s http://127.0.0.1:11437/api/ps    # 모델이 올라와 있나
 ```
 
 ## 4. 확인

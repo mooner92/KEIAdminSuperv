@@ -34,7 +34,7 @@ module.exports = {
       max_restarts: 10,
       watch: false,
       env: {
-        VLLM_BASE: "http://127.0.0.1:11436/v1", // 답변 LLM Ollama v0.40.22(kei-ollama-llm, Qwen4-35B-A3B) — ecosystem.llm-ollama.config.js
+        VLLM_BASE: "http://127.0.0.1:11437/v1", // 답변 LLM Ollama v0.40.22(kei-ollama-llm, Qwen4-35B-A3B) — ecosystem.llm-ollama.config.js
         LLM_MODEL: "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M",
         CHROMA_DIR: `${ROOT}/tools/chroma`,
         RAG_COLLECTION: "kei_regs",
@@ -54,10 +54,10 @@ module.exports = {
         APP_ADMINS: "", // ⛔ 커밋본은 비움 — 실계정은 ecosystem.local.js
         AUTOFIX_ENABLED: "0", // 오토픽스 관문 미격리(docs/63 §3) — 컨테이너화 전 금지
         TRACK_RETENTION_DAYS: "730",
-        // 에이전트 답변(docs/74): 2026-12-16부터 서비스와 같은 Ollama(11436)·같은 모델(전용 11438은 퇴역). 채팅 적용은 플래그 agent_chat.
+        // 에이전트 답변(docs/74): 2026-12-16부터 서비스와 같은 Ollama(11437)·같은 모델(전용 11438은 퇴역). 채팅 적용은 플래그 agent_chat.
         RAG_AGENT: "1",
         RAG_AGENT_LLM: "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M", // 서비스와 같은 이름·같은 러너(docs/15 §10),
-        RAG_AGENT_LLM_BASE: "http://127.0.0.1:11436/v1",
+        RAG_AGENT_LLM_BASE: "http://127.0.0.1:11437/v1",
         RAG_AGENT_BUN: "/home/mhchoi/.nvm/versions/node/v22.23.0/bin/bun",
         // 검색 제공자(docs/75): data05 KURE v2 규정 API. 장애면 legacy로 강등(근거에 provider_fallback 표지),
         // 401/403은 /health degraded로 보고. 되돌리기 = 아래 값을 "legacy"로 바꾸고 kei-rag-api만 재시작.
@@ -108,7 +108,7 @@ module.exports = {
       cron_restart: "5 * * * *",
       watch: false,
       env: {
-        VLLM_BASE: "http://127.0.0.1:11436/v1",
+        VLLM_BASE: "http://127.0.0.1:11437/v1",
         LLM_MODEL: "hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M",
         APP_DB: `${ROOT}/tools/app.db`,
         PYTHONUNBUFFERED: "1",

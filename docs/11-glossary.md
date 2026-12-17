@@ -59,8 +59,8 @@ flowchart LR
 | **벡터DB** (Vector Database) | 임베딩 벡터를 저장하고, 질의 벡터와 가까운 것을 빠르게 찾아주는 DB. | 본 프로젝트는 Chroma 사용. |
 | **Chroma** | 본 프로젝트가 쓰는 벡터DB. `PersistentClient(path)`로 로컬 디스크에 저장, collection 이름은 **`kei_regs`**, 거리 측정은 메타 `hnsw:space=cosine`(코사인). 2026-12-14(v1.16.0)부터 운영 검색 후보는 data05 지식 서버가 내고, Chroma는 강등(legacy) 경로·테스트 API 기본 검색이다. | `tools/chroma/`는 `.gitignore` 대상. → `../tools/02_chunk_and_embed.py` |
 | **검색 제공자** (`RAG_SEARCH_PROVIDER`) | 검색 후보를 어디서 받을지 고르는 설정. `legacy` = 로컬 Chroma(KURE-v1 밀집 + 리랭커), `kurev2` = 사내 **data05 지식 서버(adminkb)** REST. 후보 뒤의 근거 구성·게이트·출처 표기는 같은 코드다. | 코드 기본 `legacy`, 운영 `kurev2`(2026-12-14~). 장애 시 legacy 강등. → [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) |
-| **에이전트 답변** (Agent answer) | 운영 채팅의 답변 경로. 1차 근거로 시작해 점검 턴(빈 항목만 읽기 전용 도구로 보충) → 최종 답변 턴 → 검증 턴을 거친다. 서비스와 같은 Ollama·같은 모델 이름(`127.0.0.1:11436`, Qwen4-35B-A3B)으로 돈다(2026-12-16~ — 전용 Ollama 11438은 퇴역). | 플래그 `agent_chat`. → [74-에이전트-답변.md](74-에이전트-답변.md) |
-| **Ollama** | 본 프로젝트가 **실제로** LLM을 서빙하는 데 쓰는 추론 엔진. **OpenAI 호환 API**를 제공하므로 클라이언트가 OpenAI SDK 그대로 붙는다. 실측은 **Ollama v0.40.22**(PM2 `kei-ollama-llm`, ctx 32K × 2슬롯), 주소 `http://127.0.0.1:11436/v1` — 서비스·에이전트 답변 공용(2026-12-16~). | 모델은 일반 instruct(`Qwen4-35B-A3B` Q4_K_M, GGUF, lmstudio-community, MoE). 코더/VL 모델 아님. → [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10. ⚠ 공유 Ollama(`11434`, v0.24.0, 동료 운용)는 미사용. → [06-deployment.md](06-deployment.md) |
+| **에이전트 답변** (Agent answer) | 운영 채팅의 답변 경로. 1차 근거로 시작해 점검 턴(빈 항목만 읽기 전용 도구로 보충) → 최종 답변 턴 → 검증 턴을 거친다. 서비스와 같은 Ollama·같은 모델 이름(`127.0.0.1:11437`, Qwen4-35B-A3B)으로 돈다(2026-12-16~ — 전용 Ollama 11438은 퇴역). | 플래그 `agent_chat`. → [74-에이전트-답변.md](74-에이전트-답변.md) |
+| **Ollama** | 본 프로젝트가 **실제로** LLM을 서빙하는 데 쓰는 추론 엔진. **OpenAI 호환 API**를 제공하므로 클라이언트가 OpenAI SDK 그대로 붙는다. 실측은 **Ollama v0.40.22**(PM2 `kei-ollama-llm`, ctx 32K × 2슬롯), 주소 `http://127.0.0.1:11437/v1` — 서비스·에이전트 답변 공용(2026-12-16~). | 모델은 일반 instruct(`Qwen4-35B-A3B` Q4_K_M, GGUF, lmstudio-community, MoE). 코더/VL 모델 아님. → [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10. ⚠ 공유 Ollama(`11434`, v0.24.0, 동료 운용)는 미사용. → [06-deployment.md](06-deployment.md) |
 | **vLLM** | LLM을 빠르게 서빙하는 추론 엔진. OpenAI 호환 API를 제공한다. 설계 단계의 후보였으나 **실측 환경에서는 Ollama가 구동 중**이라 현재는 대안 표기다. | 채택 시 색인·모델 ID는 그대로 두고 서빙 엔진만 교체 가능. → [06-deployment.md](06-deployment.md) |
 | **OpenAI 호환 API** | OpenAI의 `/v1/models`, `/v1/chat/completions` 같은 엔드포인트 규격을 그대로 따르는 API. 덕분에 Ollama, 우리 RAG API, (선택적) Open WebUI가 표준 인터페이스로 연결된다. | `api_key=EMPTY`로 호출(인증은 망/Zero Trust가 담당). → `../tools/04_rag_api.py` |
 | **KURE-v1** (`nlpai-lab/KURE-v1`) | 본 프로젝트의 **기본 임베딩 모델**. 한국어 규정 검색 품질을 우선해 선택했다. 양자화하지 않고 사내 GPU에서 구동. | 02와 03/04의 임베딩 모델은 **반드시 동일**해야 함. → [adr/0001-embedding-kure-v1.md](adr/0001-embedding-kure-v1.md) |
@@ -107,7 +107,7 @@ flowchart LR
 | 기본 임베딩 모델 | `nlpai-lab/KURE-v1` | 양자화 안 함, `normalize_embeddings=True` |
 | 대안 임베딩 모델 | `BAAI/bge-m3` | 비교 후보 |
 | 기본 LLM | `Qwen4-35B-A3B` (Q4_K_M, GGUF, lmstudio-community) | 일반 instruct (MoE 35B·활성 3B, 코더/VL 아님). Ollama v0.40.22 구동(2026-12-16~, 이전 `Qwen3.5-9B`) |
-| LLM 서빙 엔진 | **Ollama v0.40.22** (`127.0.0.1:11436/v1`, PM2 `kei-ollama-llm`) | 실측. vLLM은 대안 표기 |
+| LLM 서빙 엔진 | **Ollama v0.40.22** (`127.0.0.1:11437/v1`, PM2 `kei-ollama-llm`) | 실측. vLLM은 대안 표기 |
 | 리랭커 모델 | `BAAI/bge-reranker-v2-m3` | cross-encoder, 온프레미스 |
 | 표 재추출 VLM | `Qwen2.5-VL` | 변환 보조 경로 |
 | 벡터 컬렉션명 | `kei_regs` | `hnsw:space=cosine` |

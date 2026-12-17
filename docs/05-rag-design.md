@@ -6,7 +6,7 @@
 > [!note] 2026-12-16 현재(v1.19.0) — 이 문서의 검색 그림은 legacy 경로다
 > - **운영 검색**: `RAG_SEARCH_PROVIDER=kurev2` → 사내 data05 지식 서버(adminkb)에 REST 검색(`/v1/search` 근거층·참고층 2회, 전문 `/v1/unit`) → 후보를 로컬 리랭커로 재정렬(`KURE_RERANK=1`). 실패하면 아래 Chroma(KURE-v1 밀집 + 리랭커) 경로로 강등하고 `/health`에 표시한다. 테스트 API(9000)는 코드 기본값 legacy.
 > - 후보 단계 뒤(삭제 조문 강등·자동첨부·컨텍스트 상한·수치/귀속 게이트·출처 링크)와 §5 가드레일은 제공자와 무관하게 같은 코드다 — 상세·되돌리기는 [75-data05-KURE-v2-검색제공자.md](75-data05-KURE-v2-검색제공자.md) §1·§16.
-> - **답변 LLM**: 2026-12-16부터 Ollama v0.40.22(PM2 `kei-ollama-llm`, `127.0.0.1:11436`, ctx 32K × 2슬롯)의 **Qwen4-35B-A3B** — 서비스·에이전트 답변 공용([15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 아래 날짜 붙은 검증 기록의 Qwen3.5-9B·격리 v0.31.1 표기는 그 시점 기록이다.
+> - **답변 LLM**: 2026-12-16부터 Ollama v0.40.22(PM2 `kei-ollama-llm`, `127.0.0.1:11437`, ctx 32K × 2슬롯)의 **Qwen4-35B-A3B** — 서비스·에이전트 답변 공용([15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10). 아래 날짜 붙은 검증 기록의 Qwen3.5-9B·격리 v0.31.1 표기는 그 시점 기록이다.
 > - **운영 채팅**은 에이전트 경로(플래그 `agent_chat`, 1차 근거 → 점검 → 최종 답변 → 검증 턴)다 — [74-에이전트-답변.md](74-에이전트-답변.md).
 > - 운영 API는 `127.0.0.1:9001`(PM2 `kei-rag-api`), 테스트는 `9000`(`kei-rag-api-test`) — 서버 역할은 [06-deployment.md](06-deployment.md) §2.
 
@@ -198,7 +198,7 @@ context = "\n\n---\n\n".join(blocks)
 python 03_rag_query.py --db tools/chroma --q "출장 여비 정산" --retrieve-only
 ```
 
-03의 LLM 경로(플래그 미지정 시)는 환경변수 `VLLM_BASE`(현재는 답변 LLM Ollama `kei-ollama-llm`의 `127.0.0.1:11436/v1`을 가리킴)·`LLM_MODEL`로 엔드포인트·모델을 오버라이드할 수 있고, LLM 호출이 실패하면 친절한 안내(엔드포인트 확인 / `--retrieve-only` 권유)를 출력한다.
+03의 LLM 경로(플래그 미지정 시)는 환경변수 `VLLM_BASE`(현재는 답변 LLM Ollama `kei-ollama-llm`의 `127.0.0.1:11437/v1`을 가리킴)·`LLM_MODEL`로 엔드포인트·모델을 오버라이드할 수 있고, LLM 호출이 실패하면 친절한 안내(엔드포인트 확인 / `--retrieve-only` 권유)를 출력한다.
 
 ### 4.5 리랭커 — cross-encoder 재정렬 (P1.4)
 
@@ -349,7 +349,7 @@ sequenceDiagram
 > [!warning] LLM 미연결이어도 그레이스풀 — `x_sources`·`x_retrieved`로 회수 출처 반환
 > 04는 생성 LLM(현재 Ollama) 엔드포인트에 연결하지 못해도 **에러로 죽지 않는다.** 검색·근거주입은 그대로 수행하고, 답변 본문에 "생성 모델 미연결" 안내 + 회수된 근거 조문 목록을 담아 돌려주며, 응답의 `x_sources`(구조화 출처: 규정명/조/분류/snippet/distance)와 `x_retrieved`(하위호환 태그 문자열) 필드에도 회수 출처를 그대로 싣는다. 그래서 운영자가 **검색이 됐는지 / LLM이 문제인지**를 한 응답에서 분리해 진단할 수 있다(원인 단서: `VLLM_BASE`·`LLM_MODEL`·예외 타입).
 
-04의 동작은 환경변수로 조정한다: `CHROMA_DIR`, `RAG_COLLECTION`, `EMBED_MODEL`, `VLLM_BASE`(현재 답변 LLM Ollama `127.0.0.1:11436/v1`), `LLM_MODEL`(현재 `hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`), `RAG_MODEL_ID`, `RAG_TOPK`. (`EMBED_MODEL`은 색인(02)·CLI(03)와 **반드시 동일** — §2.1 불변식.)
+04의 동작은 환경변수로 조정한다: `CHROMA_DIR`, `RAG_COLLECTION`, `EMBED_MODEL`, `VLLM_BASE`(현재 답변 LLM Ollama `127.0.0.1:11437/v1`), `LLM_MODEL`(현재 `hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF:Q4_K_M`), `RAG_MODEL_ID`, `RAG_TOPK`. (`EMBED_MODEL`은 색인(02)·CLI(03)와 **반드시 동일** — §2.1 불변식.)
 
 실행과 운영:
 
@@ -363,7 +363,7 @@ sequenceDiagram
 > RAG API는 `127.0.0.1`(운영 9001)에만 바인딩되어 LAN에 직접 노출되지 않는다. 프론트(Next 앱, PM2 `kei-guide`)가 `/api/rag/*`를 `127.0.0.1:RAG_PORT`(운영 9001)로 리버스 프록시하므로 **같은 오리진**이라 CORS도 불필요하다. 선택적 폴백인 Open WebUI(Docker)에서 붙일 경우에만 Base URL에 **서버 실제 IP**를 써야 한다(`http://<서버실제IP>:<API 포트>/v1`, API Key=`EMPTY`; Docker 네트워크 특성상 `localhost`/`host.docker.internal`은 컨테이너 안에서 다른 곳을 가리킴).
 
 > [!note] 생성 단계 가동 중 — Ollama(Q4) 엔드투엔드 검증
-> 검색·근거주입·`x_sources`/`x_retrieved` 출처 반환은 물론 **실제 답변 생성까지 가동·검증됐다.** 현재 생성 LLM은 **Ollama v0.40.22**(OpenAI 호환, `127.0.0.1:11436/v1`, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, CUDA)로 **Qwen4-35B-A3B GGUF Q4_K_M**(lmstudio-community, MoE 35B·활성 3B, apache-2.0)를 띄워 사용하며(2026-12-16~, 이전 Qwen3.5-9B — [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10), keep_alive=-1로 상주한다(가중치 약 20GB를 GPU 두 장에 나누고 n-gram 표 13.1GB는 CPU 메모리). 한국어 답변을 엔드투엔드로 확인했다(예: "법인카드로 주말에 비품 사도 되나요?" → `법인카드관리및사용규칙 제4조` 근거 답변). vLLM은 채택하지 않는다(공유 Ollama `11434`는 미사용 — 건드리지 않는다). 운영 정답성·출처 정확도·거부율은 §8 지표로 본측정 예정이다.
+> 검색·근거주입·`x_sources`/`x_retrieved` 출처 반환은 물론 **실제 답변 생성까지 가동·검증됐다.** 현재 생성 LLM은 **Ollama v0.40.22**(OpenAI 호환, `127.0.0.1:11437/v1`, PM2 `kei-ollama-llm`, ctx 32K × 2슬롯, CUDA)로 **Qwen4-35B-A3B GGUF Q4_K_M**(lmstudio-community, MoE 35B·활성 3B, apache-2.0)를 띄워 사용하며(2026-12-16~, 이전 Qwen3.5-9B — [15-LLM-교체-Qwen3.5.md](15-LLM-교체-Qwen3.5.md) §10), keep_alive=-1로 상주한다(가중치 약 20GB를 GPU 두 장에 나누고 n-gram 표 13.1GB는 CPU 메모리). 한국어 답변을 엔드투엔드로 확인했다(예: "법인카드로 주말에 비품 사도 되나요?" → `법인카드관리및사용규칙 제4조` 근거 답변). vLLM은 채택하지 않는다(공유 Ollama `11434`는 미사용 — 건드리지 않는다). 운영 정답성·출처 정확도·거부율은 §8 지표로 본측정 예정이다.
 
 결정 근거: [ADR 0003 — 통제형 RAG API](adr/0003-controlled-rag-api.md). 배포 절차는 [06-deployment.md](06-deployment.md).
 

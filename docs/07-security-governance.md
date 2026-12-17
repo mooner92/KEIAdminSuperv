@@ -79,7 +79,7 @@ flowchart LR
 | --- | --- | --- |
 | 임베딩 모델 `nlpai-lab/KURE-v1` (대안 `BAAI/bge-m3`) | 사내 GPU(Quadro RTX 6000) | 없음 (로컬 추론, 1장으로 충분 — 실측) |
 | 리랭커 `BAAI/bge-reranker-v2-m3` (cross-encoder) | 사내 GPU(주로 cuda:1) | 없음 (로컬 추론, 실패 시 밀집 강등) |
-| LLM 서빙 **Ollama v0.40.22** (PM2 `kei-ollama-llm`, `Qwen4-35B-A3B` Q4_K_M GGUF, lmstudio-community; vLLM 아님 — 2026-12-16~, 서비스·에이전트 공용) | 사내 GPU(Quadro RTX 6000 ×2) + n-gram 표는 CPU 메모리 | 없음 (OpenAI 호환 로컬 엔드포인트 `http://127.0.0.1:11436/v1`, 모델은 이미 로컬 폴더에 있음 — 서빙 중 외부망 불필요) |
+| LLM 서빙 **Ollama v0.40.22** (PM2 `kei-ollama-llm`, `Qwen4-35B-A3B` Q4_K_M GGUF, lmstudio-community; vLLM 아님 — 2026-12-16~, 서비스·에이전트 공용) | 사내 GPU(Quadro RTX 6000 ×2) + n-gram 표는 CPU 메모리 | 없음 (OpenAI 호환 로컬 엔드포인트 `http://127.0.0.1:11437/v1`, 모델은 이미 로컬 폴더에 있음 — 서빙 중 외부망 불필요) |
 | 벡터DB Chroma (`PersistentClient`, 컬렉션 `kei_regs`) — 2026-12-14부터 운영에선 강등 경로 | 로컬 디스크 (`tools/chroma/`, gitignore) | 없음 |
 | 검색 제공자 data05 지식 서버(adminkb, `RAG_SEARCH_PROVIDER=kurev2`) — 운영 검색 후보 | 사내 서버(사내망 직결) | **사내망 REST만** — 호롱 전용 키 파일(600)·TLS 검증 켬·경로 허용 목록·프록시 무시. 인터넷 호출 없음([docs/75](75-data05-KURE-v2-검색제공자.md) §2·§16, `tools/kure_client.py`) |
 | 앱 DB SQLite (User·ChatSession·Message·Flag·FlagAudit·Feedback) | 로컬 디스크 (`tools/app.db`, gitignore) | 없음 |
